@@ -1,4 +1,4 @@
-// FlyLokietek Weather Cube v0.7.3 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v0.9.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -20,6 +20,7 @@
 #define PIN_BL 5
 #define PIN_BUZZER 12
 #define PIN_WS2812 4
+#define PIN_BUTTON 16
 #define WS2812_COUNT 8
 
 // ---------- display ----------
@@ -133,7 +134,7 @@ static void drawIcon(const String&icon,int cx,int cy,int r,double moonAge){
 }
 
 // ---------- config ----------
-struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;};
+struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;};
 static Config cfg;
 static ESP8266WebServer server(80);
 static ESP8266HTTPUpdateServer updater;
@@ -157,6 +158,7 @@ static bool loadCfg(){
   if(cfg.alarmH>23)cfg.alarmH=7;
   if(cfg.alarmM>59)cfg.alarmM=0;
   if(cfg.alarmOn>1)cfg.alarmOn=0;
+  if(cfg.snoozeMin<1||cfg.snoozeMin>60)cfg.snoozeMin=10;
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
 }
 static void handleRoot(){
@@ -171,6 +173,7 @@ static void handleRoot(){
     "<input type=range name=bright min=0 max=100 value='"+String(cfg.ledBright)+"' oninput='bv.textContent=this.value' onchange='fetch(\"/brightness?value=\"+this.value)'><br><br>"
     "Budzik<br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
     "<label><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><br>"
+    "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=1 max=60 value='"+String(cfg.snoozeMin)+"'><br><br>"
     "<input type=submit value='Zapisz i restartuj'></form>"
     "<p><a style='color:#6cf' href=/update>Aktualizacja firmware (OTA)</a> | "
     "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p></body></html>";
@@ -215,6 +218,7 @@ static void handleSave(){
   String al=server.arg("alarm");
   if(al.length()>=5){cfg.alarmH=al.substring(0,2).toInt();cfg.alarmM=al.substring(3,5).toInt();}
   cfg.alarmOn=server.hasArg("alarmOn")?1:0;
+  cfg.snoozeMin=constrain(server.arg("snooze").toInt(),1,60);
   saveCfg();
   server.send(200,"text/html","<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center'><h2>Zapisano. Restart...</h2></body></html>");
   delay(500);ESP.restart();
@@ -342,6 +346,10 @@ static const char* flyVerdict(){
 static int ledBrightOverride=-1; // >=0: temporary brightness (alarm)
 static void ws2812SendRaw(uint8_t r,uint8_t g,uint8_t b){
   int br=ledBrightOverride>=0?ledBrightOverride:cfg.ledBright;
+  if(ledBrightOverride<0){ // night mode 23:00-06:00: LEDs off (alarm overrides)
+    time_t now=time(nullptr);struct tm*lt=localtime(&now);
+    if(lt&&lt->tm_year>120&&(lt->tm_hour>=23||lt->tm_hour<6))br=0;
+  }
   r=r*br/100; g=g*br/100; b=b*br/100;
   uint8_t data[3]={g,r,b}; // GRB order
   pinMode(PIN_WS2812,OUTPUT);
@@ -396,6 +404,9 @@ static void handleBrightness(){
   }
   server.send(200,"text/plain",String(cfg.ledBright));
 }
+static void handleButton(){
+  server.send(200,"text/plain",digitalRead(PIN_BUTTON)?"GPIO16=1 (HIGH)":"GPIO16=0 (LOW)");
+}
 static void handleLed(){
   server.send(200,"text/plain","WS2812 test: red, green, blue, white, off");
   ws2812Test();
@@ -411,6 +422,15 @@ static void buzzerTest(){
   tone(PIN_BUZZER,2000,500);delay(600);
   noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
 }
+static time_t snoozeUntil=0;
+static bool alarmWait(int ms){
+  unsigned long t0=millis();
+  while(millis()-t0<(unsigned long)ms){
+    if(digitalRead(PIN_BUTTON))return true; // pressed -> snooze
+    delay(10);
+  }
+  return false;
+}
 static void alarmRing(){
   ledBrightOverride=100; // full brightness during alarm
   fillRect(0,30,240,210,C_BLACK);
@@ -418,15 +438,27 @@ static void alarmRing(){
   char buf[16];snprintf(buf,sizeof buf,"%02d:%02d",cfg.alarmH,cfg.alarmM);
   drawCenter(150,buf,C_WHITE,4);
   const int notes[4]={880,1175,880,1175};
-  for(int rep=0;rep<3;rep++){
-    for(int i=0;i<4;i++){
+  bool snoozed=false;
+  for(int rep=0;rep<3&&!snoozed;rep++){
+    for(int i=0;i<4&&!snoozed;i++){
       noTone(PIN_BUZZER);
       if(i%2==0)ws2812Send(255,0,0); else ws2812Send(0,0,255);
-      tone(PIN_BUZZER,notes[i],350);delay(420);
+      tone(PIN_BUZZER,notes[i],350);
+      snoozed=alarmWait(420);
     }
-    noTone(PIN_BUZZER);
-    ws2812Send(0,0,0);
-    delay(600);
+    if(!snoozed){
+      noTone(PIN_BUZZER);
+      ws2812Send(0,0,0);
+      snoozed=alarmWait(600);
+    }
+  }
+  if(snoozed){
+    snoozeUntil=time(nullptr)+cfg.snoozeMin*60;
+    fillRect(0,30,240,210,C_BLACK);
+    drawCenter(90,"DRZEMKA",C_YELLOW,4);
+    char b2[24];snprintf(b2,sizeof b2,"+%d min",cfg.snoozeMin);
+    drawCenter(150,b2,C_WHITE,3);
+    delay(1500);
   }
   noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
   ledBrightOverride=-1; // back to configured brightness
@@ -587,7 +619,7 @@ static void screenSunMoon(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v0.7.3");
+  Serial.println("\nFlyLokietek Weather Cube v0.9.0");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
@@ -622,26 +654,48 @@ void setup(){
   server.on("/api",handleApi);
   server.on("/beep",handleBeep);
   server.on("/led",handleLed);
+  server.on("/button",handleButton);
   server.on("/brightness",handleBrightness);
   updater.setup(&server,"/update");
+  pinMode(PIN_BUTTON,INPUT_PULLDOWN_16);
   server.begin();
   ws2812Test();
   buzzerTest();
   lastFetch=millis()-600000;
 }
 
+static int screen=0;
+static unsigned long lastScreen=0;
 void loop(){
   server.handleClient();
+  {
+    static int lastBtn=0;
+    int btn=digitalRead(PIN_BUTTON);
+    if(btn&&!lastBtn){
+      tone(PIN_BUZZER,1500,80);
+      lastScreen=0; // force immediate redraw of next screen
+    }
+    lastBtn=btn;
+  }
   if(apMode){delay(10);return;}
-  static int screen=0;
-  static unsigned long lastScreen=0,lastClock=0;
+  static unsigned long lastClock=0;
   if(millis()-lastClock>1000){
     lastClock=millis();drawClockBar();
     static int lastAlarmDay=-1;
+    static int lastLedMinute=-1;
+    {
+      time_t now2=time(nullptr);struct tm*lt2=localtime(&now2);
+      if(lt2&&lt2->tm_min!=lastLedMinute){lastLedMinute=lt2->tm_min;verdictLed();}
+    }
     time_t now=time(nullptr);struct tm*lt=localtime(&now);
     if(cfg.alarmOn&&lt&&lt->tm_year>120&&lt->tm_hour==cfg.alarmH&&lt->tm_min==cfg.alarmM
        &&lt->tm_yday!=lastAlarmDay){
       lastAlarmDay=lt->tm_yday;
+      alarmRing();
+      lastScreen=0;
+    }
+    if(snoozeUntil&&now>=snoozeUntil){
+      snoozeUntil=0;
       alarmRing();
       lastScreen=0;
     }
