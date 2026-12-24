@@ -1,4 +1,4 @@
-// FlyLokietek Weather Cube v1.0.0 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v1.1.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -46,10 +46,13 @@ static void tftInit(){
 }
 static uint16_t curBg=0x0000;
 static bool hcMode=false;
+static uint16_t hcCol=0xFFFF;
+static const uint16_t hcPalette[6]={0xFFFF,0x07E0,0x001F,0xF800,0x87E0,0xFFE0};
+// bialy, zielony, niebieski, czerwony, limonkowy, zolty
 static void fillRect(int x,int y,int w,int h,uint16_t col){
   if(hcMode){
     if(col==0x2104)col=0x0000;
-    else if(col!=0x0000)col=0xFFFF;
+    else if(col!=0x0000)col=hcCol;
   }
   if(x<0){w+=x;x=0;} if(y<0){h+=y;y=0;}
   if(x+w>240)w=240-x; if(y+h>240)h=240-y;
@@ -91,7 +94,7 @@ static void drawLine(int x0,int y0,int x1,int y1,uint16_t col,int th=2){
 #define C_AMBER 0xFD20
 
 static void drawChar(int x,int y,char ch,uint16_t col,int scale){
-  if(hcMode&&col!=0x0000)col=0xFFFF;
+  if(hcMode&&col!=0x0000)col=hcCol;
   if(ch<32||ch>127)ch='?';
   int w=5*scale,h=8*scale;
   if(x<0||y<0||x+w>240||y+h>240){ // fallback for clipped text
@@ -111,7 +114,7 @@ static void drawChar(int x,int y,char ch,uint16_t col,int scale){
     for(int sy=0;sy<scale;sy++){
       for(int i=0;i<5;i++){
         uint8_t line=pgm_read_byte(&glcd_font[ch*5+i]);
-        uint16_t bgc=hcMode?(col==0x0000?0xFFFF:0x0000):curBg;
+        uint16_t bgc=hcMode?(col==0x0000?hcCol:0x0000):curBg;
         uint16_t c=(line&(1<<j))?col:bgc;
         for(int sx=0;sx<scale;sx++){
           buf[n++]=c>>8;buf[n++]=c&0xFF;
@@ -215,7 +218,7 @@ static void drawIcon(const String&icon,int cx,int cy,int r,double moonAge){
 }
 
 // ---------- config ----------
-struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;};
+struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;uint8_t hcColor;};
 static Config cfg;
 static ESP8266WebServer server(80);
 static ESP8266HTTPUpdateServer updater;
@@ -256,8 +259,16 @@ static bool loadCfg(){
   if(cfg.bgDay>6)cfg.bgDay=0;
   if(cfg.bgNight>6)cfg.bgNight=2;
   if(cfg.highContrast>1)cfg.highContrast=0;
-  hcMode=cfg.highContrast;
+  if(cfg.hcColor>5)cfg.hcColor=0;
+  hcMode=cfg.highContrast;hcCol=hcPalette[cfg.hcColor];
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
+}
+static String hcOptions(uint8_t sel){
+  const char*names[6]={"bialy","zielony","niebieski","czerwony","limonkowy","zolty"};
+  String o="";
+  for(int i=0;i<6;i++)
+    o+="<option value="+String(i)+(i==sel?" selected":"")+">"+names[i]+"</option>";
+  return o;
 }
 static String bgOptions(uint8_t sel){
   const char*names[7]={"grafitowe","czarne","bursztyn ciemny","bursztyn jasny","zielone","teal","granatowe"};
@@ -283,7 +294,8 @@ static void handleRoot(){
     "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=1 max=60 value='"+String(cfg.snoozeMin)+"'><br><br>"
     "Jasnosc podswietlenia w nocy: <span id=blnv>"+String(cfg.blNight)+"</span>%<br>"
     "<input type=range name=blnight min=1 max=100 value='"+String(cfg.blNight)+"' oninput='blnv.textContent=this.value' onchange='fetch(\"/backlight?night=\"+this.value)'><br><br>"
-    "<label><input type=checkbox name=highContrast value=1"+String(cfg.highContrast?" checked":"")+"> wysoki kontrast (czarne tlo, biale napisy i ikonki)</label><br><br>"
+    "<label><input type=checkbox name=highContrast value=1"+String(cfg.highContrast?" checked":"")+"> wysoki kontrast (czarne tlo)</label><br>"
+    "Kolor wysokiego kontrastu: <select name=hcColor>"+hcOptions(cfg.hcColor)+"</select><br><br>"
     "Tryb nocny: <select name=themeMode>"
     "<option value=0"+String(cfg.themeMode==0?" selected":"")+">wg godzin</option>"
     "<option value=1"+String(cfg.themeMode==1?" selected":"")+">wg wschodu/zachodu slonca</option></select><br>"
@@ -359,7 +371,8 @@ static void handleSave(){
   cfg.blBright=constrain(server.arg("blbright").toInt(),5,100);
   cfg.blNight=constrain(server.arg("blnight").toInt(),1,100);
   cfg.highContrast=server.hasArg("highContrast")?1:0;
-  hcMode=cfg.highContrast;
+  cfg.hcColor=constrain(server.arg("hcColor").toInt(),0,5);
+  hcMode=cfg.highContrast;hcCol=hcPalette[cfg.hcColor];
   cfg.themeMode=server.arg("themeMode").toInt()?1:0;
   String ns=server.arg("nightStart"),ne=server.arg("nightEnd");
   if(ns.length()>=5){cfg.nightStartH=ns.substring(0,2).toInt();cfg.nightStartM=ns.substring(3,5).toInt();}
@@ -825,7 +838,7 @@ static void screenSunMoon(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v1.0.0");
+  Serial.println("\nFlyLokietek Weather Cube v1.1.0");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
