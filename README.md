@@ -130,8 +130,7 @@ ekonomicznej trzeba dolutować diody/pasek). Firmware obsługuje 8 diod:
 
 ## Plany
 
-MQTT z auto-discovery do Home Assistanta, melodia przy zmianie
-werdyktu, budzik o wschodzie słońca.
+MQTT z auto-discovery do Home Assistanta.
 
 ## Autor i licencja
 
