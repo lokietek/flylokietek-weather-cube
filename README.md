@@ -37,6 +37,8 @@ CLK=GPIO14, MOSI=GPIO13, DC=GPIO0, RST=GPIO2, **CS na stałe do GND
 (wymaga SPI mode 3)**, podświetlenie GPIO5 aktywne niskim poziomem.
 USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
 
+![Pinout modułu ESP-12F](photos/esp12f-pinout.png)
+
 ## Wgrywanie
 
 > **Najpierw zrób pełny backup fabrycznego firmware!** Odczytaj cały flash
