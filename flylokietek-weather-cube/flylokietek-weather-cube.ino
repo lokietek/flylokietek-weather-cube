@@ -1,4 +1,4 @@
-// FlyLokietek Weather Cube v0.3.2 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v0.4.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -314,16 +314,24 @@ static void fetchWeather(){
   Serial.printf("wx ok=%d temp=%.1f wind=%.1f deg=%d clouds=%d icon=%s fc=%d err=%s\n",
     wx.ok,wx.temp,wx.wind,wx.windDeg,wx.clouds,wx.icon.c_str(),wx.fcOk,lastErr.c_str());
 }
+static const char* flyVerdict(){
+  bool rain=wx.fcPop>=0.3||wx.fcIcon.startsWith("09")||wx.fcIcon.startsWith("10")
+            ||wx.fcIcon.startsWith("11")||wx.fcIcon.startsWith("13");
+  float g=wx.fcGust>0?wx.fcGust:wx.fcWind;
+  if(!rain&&wx.fcWind<=3.0&&g<=6.0)return "DA SIE LATAC";
+  if(!rain&&wx.fcWind<=4.5&&g<=9.0)return "GRANICZNIE";
+  return rain?"DESZCZ":"ZA SILNY WIATR";
+}
 static void handleApi(){
-  char buf[512];
+  char buf[640];
   snprintf(buf,sizeof buf,
     "{\"city\":\"%s\",\"temp\":%.1f,\"feels\":%.1f,\"wind_ms\":%.1f,\"gust_ms\":%.1f,"
     "\"wind_deg\":%d,\"clouds\":%d,\"humidity\":%d,\"pressure\":%d,\"icon\":\"%s\","
     "\"sunrise\":%ld,\"sunset\":%ld,\"moon_age\":%.1f,"
-    "\"tomorrow\":{\"temp\":%.1f,\"min\":%.1f,\"max\":%.1f,\"wind_ms\":%.1f,\"wind_deg\":%d,\"clouds\":%d,\"icon\":\"%s\"}}",
+    "\"tomorrow\":{\"temp\":%.1f,\"min\":%.1f,\"max\":%.1f,\"wind_ms\":%.1f,\"gust_ms\":%.1f,\"wind_deg\":%d,\"clouds\":%d,\"pop\":%.2f,\"icon\":\"%s\",\"verdict\":\"%s\",\"flyable\":%s}}",
     cfg.city,wx.temp,wx.feels,wx.wind,wx.gust,wx.windDeg,wx.clouds,
     wx.humidity,wx.pressure,wx.icon.c_str(),wx.sunrise,wx.sunset,moonAge(),
-    wx.fcTemp,wx.fcMin,wx.fcMax,wx.fcWind,wx.fcDeg,wx.fcClouds,wx.fcIcon.c_str());
+    wx.fcTemp,wx.fcMin,wx.fcMax,wx.fcWind,wx.fcGust,wx.fcDeg,wx.fcClouds,wx.fcPop,wx.fcIcon.c_str(),flyVerdict(),strcmp(flyVerdict(),"DA SIE LATAC")?"false":"true");
   server.send(200,"application/json",buf);
 }
 
@@ -410,13 +418,12 @@ static void screenTomorrow(){
   drawText(56,192,buf,C_GRAY,2);
   // flyability verdict (PPG): optimal steady<=3, gust<=6, no rain;
   // limits steady<=4.5, gust<=9, no rain
-  bool rain=wx.fcPop>=0.3||wx.fcIcon.startsWith("09")||wx.fcIcon.startsWith("10")
-            ||wx.fcIcon.startsWith("11")||wx.fcIcon.startsWith("13");
-  float g=wx.fcGust>0?wx.fcGust:wx.fcWind;
+  const char*v=flyVerdict();
   const char*verdict; uint16_t vc;
-  if(!rain&&wx.fcWind<=3.0&&g<=6.0){verdict="DA SIE LATAC!";vc=C_GREEN;}
-  else if(!rain&&wx.fcWind<=4.5&&g<=9.0){verdict="GRANICZNIE";vc=C_YELLOW;}
-  else{verdict=rain?"DESZCZ - NIE LATAC":"ZA SILNY WIATR";vc=C_RED;}
+  if(!strcmp(v,"DA SIE LATAC")){verdict="DA SIE LATAC!";vc=C_GREEN;}
+  else if(!strcmp(v,"GRANICZNIE")){verdict="GRANICZNIE";vc=C_YELLOW;}
+  else if(!strcmp(v,"DESZCZ")){verdict="DESZCZ - NIE LATAC";vc=C_RED;}
+  else{verdict="ZA SILNY WIATR";vc=C_RED;}
   fillRect(0,214,240,26,vc);
   drawCenter(219,verdict,C_BLACK,2);
 }
@@ -450,7 +457,7 @@ static void screenSunMoon(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v0.3.2");
+  Serial.println("\nFlyLokietek Weather Cube v0.4.0");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);

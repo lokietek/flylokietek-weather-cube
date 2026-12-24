@@ -4,7 +4,7 @@ Stacja pogodowa dla pilota motoparalotni (PPG) na taniej chińskiej kostce
 „Smart Weather Clock" (ESP-12F + ST7789 240×240) z własnym firmware.
 Odpowiada na pytanie: **czy jutro da się latać?**
 
-Status: **potwierdzone na sprzęcie 24.12.2026** (v0.3.2).
+Status: **potwierdzone na sprzęcie 24.12.2026** (v0.4.0).
 
 ![Ekran pogody](photos/screen-now.jpg)
 ![Prognoza na jutro z werdyktem](photos/screen-tomorrow.jpg)
@@ -46,7 +46,7 @@ USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
 1. Podepnij przejściówkę USB-UART **3,3 V**: GND→GND, TXD→RXD, RXD→TXD.
    Kostkę zasilaj z jej USB-C, nie z przejściówki.
 2. Zewrzyj **GPIO0 do GND** przed włączeniem zasilania (tryb programowania).
-3. Wgraj `FlyLokietek-Weather-Cube-v0.3.2.bin` z Release web flasherem
+3. Wgraj `FlyLokietek-Weather-Cube-v0.4.0.bin` z Release web flasherem
    pod adres **`0x0`**.
 4. Odłącz GPIO0 od GND i zrestartuj. Aktualizacje: OTA przez
    `http://<IP kostki>/update`.
@@ -65,7 +65,9 @@ USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
 ## Home Assistant
 
 `http://<IP kostki>/api` zwraca JSON z bieżącą pogodą, fazą księżyca
-i prognozą na jutro — do podpięcia jako REST sensor w Home Assistancie.
+i prognozą na jutro (w tym porywy, prawdopodobieństwo opadów, werdykt
+`verdict` i flagę `flyable`) — do podpięcia jako sensory REST
+w Home Assistancie (potwierdzone na żywo 24.12.2026).
 
 ## Kompilacja
 
