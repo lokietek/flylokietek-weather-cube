@@ -1,4 +1,4 @@
-// FlyLokietek Weather Cube v0.9.0 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v1.0.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -44,14 +44,27 @@ static void tftInit(){
   cmd(0x29);delay(20);
   analogWrite(PIN_BL,0);
 }
+static uint16_t curBg=0x0000;
+static bool hcMode=false;
 static void fillRect(int x,int y,int w,int h,uint16_t col){
+  if(hcMode){
+    if(col==0x2104)col=0x0000;
+    else if(col!=0x0000)col=0xFFFF;
+  }
   if(x<0){w+=x;x=0;} if(y<0){h+=y;y=0;}
   if(x+w>240)w=240-x; if(y+h>240)h=240-y;
   if(w<=0||h<=0)return;
   cmd(0x2A);dat16(x);dat16(x+w-1);
   cmd(0x2B);dat16(y);dat16(y+h-1);
   cmd(0x2C);digitalWrite(PIN_DC,HIGH);
-  for(long i=0;i<(long)w*h;i++){SPI.transfer(col>>8);SPI.transfer(col&0xFF);}
+  static uint8_t buf[512];
+  for(int i=0;i<256;i++){buf[2*i]=col>>8;buf[2*i+1]=col&0xFF;}
+  long total=(long)w*h;
+  while(total>0){
+    int chunk=total>256?256:(int)total;
+    SPI.writeBytes(buf,chunk*2);
+    total-=chunk;
+  }
 }
 static void fillCircle(int cx,int cy,int r,uint16_t col){
   for(int y=-r;y<=r;y++){int w=sqrt(r*r-y*y);fillRect(cx-w,cy+y,2*w+1,1,col);}
@@ -73,18 +86,83 @@ static void drawLine(int x0,int y0,int x1,int y1,uint16_t col,int th=2){
 #define C_LGRAY 0xC618
 #define C_DARK  0x2104
 #define C_NAVY  0x000F
+#define C_GRAPHITE 0x18A2
+#define C_AMBER_BG 0x10A1
+#define C_AMBER 0xFD20
 
 static void drawChar(int x,int y,char ch,uint16_t col,int scale){
+  if(hcMode&&col!=0x0000)col=0xFFFF;
   if(ch<32||ch>127)ch='?';
-  for(int i=0;i<5;i++){
-    uint8_t line=pgm_read_byte(&glcd_font[ch*5+i]);
-    for(int j=0;j<8;j++) if(line&(1<<j))
-      fillRect(x+i*scale,y+j*scale,scale,scale,col);
+  int w=5*scale,h=8*scale;
+  if(x<0||y<0||x+w>240||y+h>240){ // fallback for clipped text
+    for(int i=0;i<5;i++){
+      uint8_t line=pgm_read_byte(&glcd_font[ch*5+i]);
+      for(int j=0;j<8;j++) if(line&(1<<j))
+        fillRect(x+i*scale,y+j*scale,scale,scale,col);
+    }
+    return;
+  }
+  cmd(0x2A);dat16(x);dat16(x+w-1);
+  cmd(0x2B);dat16(y);dat16(y+h-1);
+  cmd(0x2C);digitalWrite(PIN_DC,HIGH);
+  static uint8_t buf[512];
+  int n=0;
+  for(int j=0;j<8;j++){
+    for(int sy=0;sy<scale;sy++){
+      for(int i=0;i<5;i++){
+        uint8_t line=pgm_read_byte(&glcd_font[ch*5+i]);
+        uint16_t bgc=hcMode?(col==0x0000?0xFFFF:0x0000):curBg;
+        uint16_t c=(line&(1<<j))?col:bgc;
+        for(int sx=0;sx<scale;sx++){
+          buf[n++]=c>>8;buf[n++]=c&0xFF;
+          if(n>=512){SPI.writeBytes(buf,n);n=0;}
+        }
+      }
+    }
+  }
+  if(n)SPI.writeBytes(buf,n);
+}
+static int textW(const char*s,int scale){
+  int n=0;for(;*s;s++)if(((uint8_t)*s&0xC0)!=0x80)n++;
+  return n*6*scale-scale;
+}
+// Polish diacritics: base letter + overlay (acute/dot/ogonek/stroke)
+static void drawPolish(int x,int y,uint16_t cp,uint16_t col,int scale){
+  char base='?';int dia=0; // 1=acute 2=dot 3=ogonek 4=stroke
+  switch(cp){
+    case 0x0104:base='A';dia=3;break; case 0x0105:base='a';dia=3;break;
+    case 0x0106:base='C';dia=1;break; case 0x0107:base='c';dia=1;break;
+    case 0x0118:base='E';dia=3;break; case 0x0119:base='e';dia=3;break;
+    case 0x0141:base='L';dia=4;break; case 0x0142:base='l';dia=4;break;
+    case 0x0143:base='N';dia=1;break; case 0x0144:base='n';dia=1;break;
+    case 0x00D3:base='O';dia=1;break; case 0x00F3:base='o';dia=1;break;
+    case 0x015A:base='S';dia=1;break; case 0x015B:base='s';dia=1;break;
+    case 0x0179:base='Z';dia=1;break; case 0x017A:base='z';dia=1;break;
+    case 0x017B:base='Z';dia=2;break; case 0x017C:base='z';dia=2;break;
+  }
+  drawChar(x,y,base,col,scale);
+  if(dia==1){ // acute above
+    fillRect(x+3*scale,y-scale,scale,scale,col);
+    fillRect(x+4*scale,y-2*scale,scale,scale,col);
+  }else if(dia==2){ // dot above
+    fillRect(x+2*scale,y-2*scale,scale,scale,col);
+  }else if(dia==3){ // ogonek below right
+    fillRect(x+3*scale,y+8*scale,scale,scale,col);
+    fillRect(x+4*scale,y+9*scale,scale,scale,col);
+  }else if(dia==4){ // stroke through L
+    drawLine(x,y+5*scale,x+4*scale,y+3*scale,col,scale);
   }
 }
-static int textW(const char*s,int scale){return strlen(s)*6*scale-scale;}
 static void drawText(int x,int y,const char*s,uint16_t col,int scale){
-  for(;*s;s++){drawChar(x,y,*s,col,scale);x+=6*scale;}
+  while(*s){
+    uint8_t c=(uint8_t)*s;
+    if(c<0x80){drawChar(x,y,c,col,scale);s++;}
+    else if((c&0xE0)==0xC0&&s[1]){
+      uint16_t cp=((c&0x1F)<<6)|((uint8_t)s[1]&0x3F);
+      drawPolish(x,y,cp,col,scale);s+=2;
+    }else s++;
+    x+=6*scale;
+  }
 }
 static void drawCenter(int y,const char*s,uint16_t col,int scale){
   drawText((240-textW(s,scale))/2,y,s,col,scale);
@@ -102,6 +180,9 @@ static void iconCloud(int cx,int cy,int r,uint16_t col){
   fillCircle(cx-r/2,cy,r*2/3,col);
   fillCircle(cx+r/3,cy-r/3,r*3/4,col);
   fillRect(cx-r,cy,2*r,r*2/3,col);
+  fillCircle(cx-r*2/3,cy+r*2/3,r/3,col);
+  fillCircle(cx,cy+r*2/3,r/3,col);
+  fillCircle(cx+r*2/3,cy+r*2/3,r/3,col);
 }
 static void iconMoonPhase(int cx,int cy,int r,double age){ // age 0..29.53
   double phase=age/29.53058867;            // 0=new, 0.5=full
@@ -134,7 +215,7 @@ static void drawIcon(const String&icon,int cx,int cy,int r,double moonAge){
 }
 
 // ---------- config ----------
-struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;};
+struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;};
 static Config cfg;
 static ESP8266WebServer server(80);
 static ESP8266HTTPUpdateServer updater;
@@ -151,18 +232,42 @@ static void saveCfg(){
 }
 static bool loadCfg(){
   EEPROM.begin(512);EEPROM.get(0,cfg);
-  if(!sane(cfg.city,40))strcpy(cfg.city,"Koszalin,PL");
-  {String n=normalizeCity(cfg.city);strncpy(cfg.city,n.c_str(),40);cfg.city[40]=0;}
+  { // city may contain UTF-8 Polish chars: check printable/UTF-8 only
+    bool ok=cfg.city[0]!=0;
+    for(int i=0;i<40&&cfg.city[i];i++){
+      uint8_t c=cfg.city[i];
+      if(c<32||c==127)ok=false;
+    }
+    if(!ok)strcpy(cfg.city,"Koszalin,PL");
+  }
   if(!sane(cfg.owmKey,40))cfg.owmKey[0]=0;
   if(cfg.ledBright>100)cfg.ledBright=70;
   if(cfg.alarmH>23)cfg.alarmH=7;
   if(cfg.alarmM>59)cfg.alarmM=0;
   if(cfg.alarmOn>1)cfg.alarmOn=0;
   if(cfg.snoozeMin<1||cfg.snoozeMin>60)cfg.snoozeMin=10;
+  if(cfg.blBright<5||cfg.blBright>100)cfg.blBright=100;
+  if(cfg.themeMode>1)cfg.themeMode=0;
+  if(cfg.nightStartH>23){cfg.nightStartH=23;cfg.nightStartM=0;}
+  if(cfg.nightStartM>59)cfg.nightStartM=0;
+  if(cfg.nightEndH>23){cfg.nightEndH=6;cfg.nightEndM=0;}
+  if(cfg.nightEndM>59)cfg.nightEndM=0;
+  if(cfg.blNight<1||cfg.blNight>100)cfg.blNight=15;
+  if(cfg.bgDay>6)cfg.bgDay=0;
+  if(cfg.bgNight>6)cfg.bgNight=2;
+  if(cfg.highContrast>1)cfg.highContrast=0;
+  hcMode=cfg.highContrast;
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
 }
+static String bgOptions(uint8_t sel){
+  const char*names[7]={"grafitowe","czarne","bursztyn ciemny","bursztyn jasny","zielone","teal","granatowe"};
+  String o="";
+  for(int i=0;i<7;i++)
+    o+="<option value="+String(i)+(i==sel?" selected":"")+">"+names[i]+"</option>";
+  return o;
+}
 static void handleRoot(){
-  String h="<html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
+  String h="<html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
     "<title>FlyLokietek Weather Cube</title></head><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center'>"
     "<h2>FlyLokietek Weather Cube</h2><form method=POST action=/save accept-charset=UTF-8>"
     "Wi-Fi SSID<br><input name=ssid value='"+String(cfg.ssid)+"'><br><br>"
@@ -171,9 +276,19 @@ static void handleRoot(){
     "OpenWeatherMap API key<br><input name=key value='"+String(cfg.owmKey)+"'><br><br>"
     "Jasnosc LED WS2812: <span id=bv>"+String(cfg.ledBright)+"</span>%<br>"
     "<input type=range name=bright min=0 max=100 value='"+String(cfg.ledBright)+"' oninput='bv.textContent=this.value' onchange='fetch(\"/brightness?value=\"+this.value)'><br><br>"
+    "Jasnosc podswietlenia ekranu: <span id=blv>"+String(cfg.blBright)+"</span>%<br>"
+    "<input type=range name=blbright min=5 max=100 value='"+String(cfg.blBright)+"' oninput='blv.textContent=this.value' onchange='fetch(\"/backlight?value=\"+this.value)'><br><br>"
     "Budzik<br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
     "<label><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><br>"
     "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=1 max=60 value='"+String(cfg.snoozeMin)+"'><br><br>"
+    "Jasnosc podswietlenia w nocy: <span id=blnv>"+String(cfg.blNight)+"</span>%<br>"
+    "<input type=range name=blnight min=1 max=100 value='"+String(cfg.blNight)+"' oninput='blnv.textContent=this.value' onchange='fetch(\"/backlight?night=\"+this.value)'><br><br>"
+    "<label><input type=checkbox name=highContrast value=1"+String(cfg.highContrast?" checked":"")+"> wysoki kontrast (czarne tlo, biale napisy i ikonki)</label><br><br>"
+    "Tryb nocny: <select name=themeMode>"
+    "<option value=0"+String(cfg.themeMode==0?" selected":"")+">wg godzin</option>"
+    "<option value=1"+String(cfg.themeMode==1?" selected":"")+">wg wschodu/zachodu slonca</option></select><br>"
+    "Noc od <input type=time name=nightStart value='"+String(cfg.nightStartH<10?"0":"")+String(cfg.nightStartH)+":"+String(cfg.nightStartM<10?"0":"")+String(cfg.nightStartM)+"'> "
+    "do <input type=time name=nightEnd value='"+String(cfg.nightEndH<10?"0":"")+String(cfg.nightEndH)+":"+String(cfg.nightEndM<10?"0":"")+String(cfg.nightEndM)+"'><br><br>"
     "<input type=submit value='Zapisz i restartuj'></form>"
     "<p><a style='color:#6cf' href=/update>Aktualizacja firmware (OTA)</a> | "
     "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p></body></html>";
@@ -207,10 +322,32 @@ static String normalizeCity(String v){
   }
   return out;
 }
+static String decodeEntities(String v){
+  // repair mojibake (UTF-8 read as Latin-1 and re-encoded)
+  v.replace("\xC3\x85\xC2\x82","\xC5\x82"); // Å‚ -> ł
+  v.replace("\xC3\x85\xC2\x81","\xC5\x81"); // Å -> Ł
+  v.replace("\xC3\x84\xC2\x85","\xC4\x85");
+  v.replace("\xC3\x84\xC2\x87","\xC4\x87");
+  v.replace("\xC3\x84\xC2\x99","\xC4\x99");
+  v.replace("\xC3\x85\xC2\x84","\xC5\x84");
+  v.replace("\xC3\x83\xC2\xB3","\xC3\xB3");
+  v.replace("\xC3\x85\xC2\x9B","\xC5\x9B");
+  v.replace("\xC3\x85\xC2\xBA","\xC5\xBA");
+  v.replace("\xC3\x85\xC2\xBC","\xC5\xBC");
+  struct{const char*from;const char*to;} map[]={
+    {"&#261;","\xC4\x85"},{"&#263;","\xC4\x87"},{"&#281;","\xC4\x99"},
+    {"&#322;","\xC5\x82"},{"&#324;","\xC5\x84"},{"&#243;","\xC3\xB3"},
+    {"&#347;","\xC5\x9B"},{"&#378;","\xC5\xBA"},{"&#380;","\xC5\xBC"},
+    {"&#260;","\xC4\x84"},{"&#262;","\xC4\x86"},{"&#280;","\xC4\x98"},
+    {"&#321;","\xC5\x81"},{"&#323;","\xC5\x83"},{"&#211;","\xC3\x93"},
+    {"&#346;","\xC5\x9A"},{"&#377;","\xC5\xB9"},{"&#379;","\xC5\xBB"}};
+  for(auto&m:map)v.replace(m.from,m.to);
+  return v;
+}
 static void handleSave(){
   strncpy(cfg.ssid,server.arg("ssid").c_str(),32);cfg.ssid[32]=0;
   if(server.arg("pass").length()){strncpy(cfg.pass,server.arg("pass").c_str(),64);cfg.pass[64]=0;}
-  String city=normalizeCity(server.arg("city"));city.trim();
+  String city=decodeEntities(server.arg("city"));city.trim();
   if(city.length()){strncpy(cfg.city,city.c_str(),40);cfg.city[40]=0;}
   String key=server.arg("key");key.trim();
   strncpy(cfg.owmKey,key.c_str(),40);cfg.owmKey[40]=0;
@@ -219,6 +356,14 @@ static void handleSave(){
   if(al.length()>=5){cfg.alarmH=al.substring(0,2).toInt();cfg.alarmM=al.substring(3,5).toInt();}
   cfg.alarmOn=server.hasArg("alarmOn")?1:0;
   cfg.snoozeMin=constrain(server.arg("snooze").toInt(),1,60);
+  cfg.blBright=constrain(server.arg("blbright").toInt(),5,100);
+  cfg.blNight=constrain(server.arg("blnight").toInt(),1,100);
+  cfg.highContrast=server.hasArg("highContrast")?1:0;
+  hcMode=cfg.highContrast;
+  cfg.themeMode=server.arg("themeMode").toInt()?1:0;
+  String ns=server.arg("nightStart"),ne=server.arg("nightEnd");
+  if(ns.length()>=5){cfg.nightStartH=ns.substring(0,2).toInt();cfg.nightStartM=ns.substring(3,5).toInt();}
+  if(ne.length()>=5){cfg.nightEndH=ne.substring(0,2).toInt();cfg.nightEndM=ne.substring(3,5).toInt();}
   saveCfg();
   server.send(200,"text/html","<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center'><h2>Zapisano. Restart...</h2></body></html>");
   delay(500);ESP.restart();
@@ -279,7 +424,7 @@ static String urlEncode(const char*s){
 static void fetchWeather(){
   if(!cfg.owmKey[0]){lastErr="brak klucza OWM - ustaw w portalu";return;}
   String base="https://api.openweathermap.org/data/2.5/";
-  String q="?q="+urlEncode(cfg.city)+"&units=metric&lang=pl&appid="+cfg.owmKey;
+  String q="?q="+urlEncode(normalizeCity(cfg.city).c_str())+"&units=metric&lang=pl&appid="+cfg.owmKey;
   String cur=httpGet(base+"weather"+q);
   if(cur.length()){
     wx.temp=jsonNum(cur,"temp"); wx.feels=jsonNum(cur,"feels_like");
@@ -346,10 +491,7 @@ static const char* flyVerdict(){
 static int ledBrightOverride=-1; // >=0: temporary brightness (alarm)
 static void ws2812SendRaw(uint8_t r,uint8_t g,uint8_t b){
   int br=ledBrightOverride>=0?ledBrightOverride:cfg.ledBright;
-  if(ledBrightOverride<0){ // night mode 23:00-06:00: LEDs off (alarm overrides)
-    time_t now=time(nullptr);struct tm*lt=localtime(&now);
-    if(lt&&lt->tm_year>120&&(lt->tm_hour>=23||lt->tm_hour<6))br=0;
-  }
+  if(ledBrightOverride<0&&isNight())br=0; // night: LEDs off (alarm overrides)
   r=r*br/100; g=g*br/100; b=b*br/100;
   uint8_t data[3]={g,r,b}; // GRB order
   pinMode(PIN_WS2812,OUTPUT);
@@ -404,6 +546,44 @@ static void handleBrightness(){
   }
   server.send(200,"text/plain",String(cfg.ledBright));
 }
+static bool isNight(){
+  time_t now=time(nullptr);struct tm*lt=localtime(&now);
+  if(!lt||lt->tm_year<=120)return false;
+  if(cfg.themeMode==1&&wx.sunrise&&wx.sunset)
+    return now<wx.sunrise||now>=wx.sunset;
+  int cur=lt->tm_hour*60+lt->tm_min;
+  int st=cfg.nightStartH*60+cfg.nightStartM;
+  int en=cfg.nightEndH*60+cfg.nightEndM;
+  if(st==en)return false;
+  if(st<en)return cur>=st&&cur<en;
+  return cur>=st||cur<en;
+}
+static uint16_t themeBg(){
+  if(hcMode)return C_BLACK;
+  return isNight()?C_BLACK:C_GRAPHITE;
+}
+static void applyBacklight(){
+  bool night=isNight();
+  int pct=night?cfg.blNight:cfg.blBright;
+  float f=pct/100.0f;
+  int duty=(int)(1023.0f*(1.0f-f*f)); // gamma, active low
+  analogWriteFreq(1000);
+  analogWriteRange(1023);
+  analogWrite(PIN_BL,duty);
+}
+static void handleBacklight(){
+  if(server.hasArg("value")){
+    cfg.blBright=constrain(server.arg("value").toInt(),5,100);
+    saveCfg();
+    applyBacklight();
+  }
+  if(server.hasArg("night")){
+    cfg.blNight=constrain(server.arg("night").toInt(),1,100);
+    saveCfg();
+    applyBacklight();
+  }
+  server.send(200,"text/plain",String(cfg.blBright));
+}
 static void handleButton(){
   server.send(200,"text/plain",digitalRead(PIN_BUTTON)?"GPIO16=1 (HIGH)":"GPIO16=0 (LOW)");
 }
@@ -439,7 +619,7 @@ static void alarmRing(){
   drawCenter(150,buf,C_WHITE,4);
   const int notes[4]={880,1175,880,1175};
   bool snoozed=false;
-  for(int rep=0;rep<3&&!snoozed;rep++){
+  for(int rep=0;rep<5&&!snoozed;rep++){
     for(int i=0;i<4&&!snoozed;i++){
       noTone(PIN_BUZZER);
       if(i%2==0)ws2812Send(255,0,0); else ws2812Send(0,0,255);
@@ -473,6 +653,11 @@ static void alarmRing(){
     }
   }
 }
+static volatile bool alarmTestReq=false;
+static void handleAlarmTest(){
+  server.send(200,"text/plain","alarm test started");
+  alarmTestReq=true;
+}
 static void handleBeep(){
   server.send(200,"text/plain","beep test: DC 400ms, then 1k/1.5k/2kHz tones");
   buzzerTest();
@@ -492,7 +677,7 @@ static void handleApi(){
 
 // ---------- screens ----------
 static void drawClockBar(){
-  fillRect(0,0,240,30,C_DARK);
+  {uint16_t saveBg=curBg;curBg=themeBg();fillRect(0,0,240,30,curBg);
   time_t now=time(nullptr);struct tm*lt=localtime(&now);
   char buf[16];
   if(lt&&lt->tm_year>120)snprintf(buf,sizeof buf,"%02d:%02d:%02d",lt->tm_hour,lt->tm_min,lt->tm_sec);
@@ -505,36 +690,58 @@ static void drawClockBar(){
     fillCircle(bx,by+16,2,C_YELLOW);
     fillRect(bx-1,by-2,3,3,C_YELLOW);
   }
+  curBg=saveBg;
+  }
 }
 static const char* windDir(int deg){
   static const char*dirs[8]={"N","NE","E","SE","S","SW","W","NW"};
   return dirs[((deg+22)%360)/45];
 }
+static void fillTriangle(int x0,int y0,int x1,int y1,int x2,int y2,uint16_t col){
+  int minY=min(y0,min(y1,y2)),maxY=max(y0,max(y1,y2));
+  for(int y=minY;y<=maxY;y++){
+    int xs[3],n=0;
+    int px[3]={x0,x1,x2},py[3]={y0,y1,y2};
+    for(int i=0;i<3;i++){
+      int j=(i+1)%3;
+      if((py[i]<=y&&py[j]>y)||(py[j]<=y&&py[i]>y))
+        xs[n++]=px[i]+(y-py[i])*(px[j]-px[i])/(py[j]-py[i]);
+    }
+    if(n>=2){
+      int a=min(xs[0],xs[1]),b=max(xs[0],xs[1]);
+      fillRect(a,y,b-a+1,1,col);
+    }
+  }
+}
 static void windArrow(int cx,int cy,int deg){
   // deg = direction wind comes FROM; arrow points where it blows TO
+  // kite/arrowhead shape: right half filled, left half outline
   float t=(deg+90)*PI/180.0;
   float ux=cos(t), uy=sin(t), px=-uy, py=ux;
-  int tailX=cx-ux*14, tailY=cy-uy*14;
-  int tipX=cx+ux*16, tipY=cy+uy*16;
-  drawLine(tailX,tailY,tipX,tipY,C_YELLOW,4);
-  // filled triangular head
-  int bx=cx+ux*4, by=cy+uy*4;
-  for(int i=0;i<=12;i++){
-    float f=i/12.0;
-    int hx=bx+ux*12*f, hy=by+uy*12*f;
-    int hw=(1-f)*9;
-    drawLine(hx+px*hw,hy+py*hw,hx-px*hw,hy-py*hw,C_YELLOW,2);
-  }
+  int tipX=cx+ux*20, tipY=cy+uy*20;
+  int leftX=cx+px*13-ux*13, leftY=cy+py*13-uy*13;
+  int rightX=cx-px*13-ux*13, rightY=cy-py*13-uy*13;
+  int notchX=cx-ux*4, notchY=cy-uy*4;
+  fillTriangle(tipX,tipY,rightX,rightY,notchX,notchY,C_YELLOW);
+  drawLine(tipX,tipY,leftX,leftY,C_YELLOW,2);
+  drawLine(leftX,leftY,notchX,notchY,C_YELLOW,2);
+  drawLine(notchX,notchY,rightX,rightY,C_YELLOW,2);
+  drawLine(rightX,rightY,tipX,tipY,C_YELLOW,2);
 }
 static String cityShort(){
   String c=cfg.city; int i=c.indexOf(',');
   if(i>0)c=c.substring(0,i);
   c.toUpperCase();
+  c.replace("\xC5\x82","\xC5\x81"); // ł->Ł
+  c.replace("\xC4\x85","\xC4\x84");c.replace("\xC4\x87","\xC4\x86");
+  c.replace("\xC4\x99","\xC4\x98");c.replace("\xC5\x84","\xC5\x83");
+  c.replace("\xC3\xB3","\xC3\x93");c.replace("\xC5\x9B","\xC5\x9A");
+  c.replace("\xC5\xBA","\xC5\xB9");c.replace("\xC5\xBC","\xC5\xBB");
   return c;
 }
 static void screenNow(){
   bool night=wx.icon.endsWith("n");
-  fillRect(0,0,240,240,night?C_NAVY:C_BLACK);
+  curBg=themeBg();fillRect(0,0,240,240,curBg);
   drawClockBar();
   drawCenter(36,cityShort().c_str(),C_GRAY,2);
   char buf[48];
@@ -547,22 +754,22 @@ static void screenNow(){
   snprintf(buf,sizeof buf,"%.0fC",wx.temp);
   drawText(112,104,buf,C_WHITE,6);
   snprintf(buf,sizeof buf,"odcz. %.0fC",wx.feels);
-  drawText(114,146,buf,C_GRAY,2);
+  drawText(114,154,buf,C_GRAY,2);
   // wind + clouds bottom
   windArrow(30,192,wx.windDeg);
-  snprintf(buf,sizeof buf,"wiatr %.1f m/s %s",wx.wind,windDir(wx.windDeg));
-  drawText(56,178,buf,C_CYAN,2);
+  snprintf(buf,sizeof buf,"wiatr %.1f m/s",wx.wind);
+  drawText(56,178,buf,C_YELLOW,2);
   if(wx.gust>0)snprintf(buf,sizeof buf,"porywy %.1f m/s",wx.gust);
   else snprintf(buf,sizeof buf,"CHM%d%% WILG%d%%",wx.clouds,wx.humidity);
-  drawText(56,200,buf,C_GRAY,2);
+  drawText(56,200,buf,C_ORANGE,2);
 }
 static void screenTomorrow(){
-  fillRect(0,0,240,240,C_BLACK);
+  curBg=themeBg();fillRect(0,0,240,240,curBg);
   drawClockBar();
   drawCenter(36,"JUTRO",C_GRAY,3);
   drawCenter(64,cityShort().c_str(),C_GRAY,2);
   if(!wx.fcOk){
-    drawCenter(110,"BRAK PROGNOZY",C_RED,3);
+drawCenter(110,"BRAK PROGNOZY",C_RED,3);
     drawCenter(150,lastErr.c_str(),C_GRAY,1);
     return;
   }
@@ -571,28 +778,27 @@ static void screenTomorrow(){
   snprintf(buf,sizeof buf,"%.0fC",wx.fcTemp);
   drawText(112,104,buf,C_WHITE,6);
   snprintf(buf,sizeof buf,"%.0f / %.0f C",wx.fcMin,wx.fcMax);
-  drawText(114,146,buf,C_GRAY,2);
+  drawText(114,154,buf,C_GRAY,2);
   windArrow(30,186,wx.fcDeg);
-  snprintf(buf,sizeof buf,"wiatr %.1f m/s %s",wx.fcWind,windDir(wx.fcDeg));
-  drawText(56,172,buf,C_CYAN,2);
+  snprintf(buf,sizeof buf,"wiatr %.1f m/s",wx.fcWind);
+  drawText(56,172,buf,C_YELLOW,2);
   if(wx.fcGust>0)snprintf(buf,sizeof buf,"porywy %.1f m/s",wx.fcGust);
   else snprintf(buf,sizeof buf,"CHM%d%%",wx.fcClouds);
-  drawText(56,192,buf,C_GRAY,2);
+  drawText(56,192,buf,C_ORANGE,2);
   // flyability verdict (PPG): optimal steady<=3, gust<=6, no rain;
   // limits steady<=4.5, gust<=9, no rain
   const char*v=flyVerdict();
   const char*verdict; uint16_t vc;
-  if(!strcmp(v,"DA SIE LATAC")){verdict="DA SIE LATAC!";vc=C_GREEN;}
+  if(!strcmp(v,"DA SIE LATAC")){verdict="MOŻNA LATAĆ!";vc=C_GREEN;}
   else if(!strcmp(v,"GRANICZNIE")){verdict="GRANICZNIE";vc=C_YELLOW;}
   else if(!strcmp(v,"DESZCZ")){verdict="DESZCZ - NIE LATAC";vc=C_RED;}
   else{verdict="ZA SILNY WIATR";vc=C_RED;}
-  fillRect(0,214,240,26,vc);
-  drawCenter(219,verdict,C_BLACK,2);
+  drawCenter(219,verdict,vc,2);
 }
 static void screenSunMoon(){
-  fillRect(0,0,240,240,C_NAVY);
+  curBg=themeBg();fillRect(0,0,240,240,curBg);
   drawClockBar();
-  drawCenter(36,"SLONCE I KSIEZYC",C_GRAY,2);
+  drawCenter(36,"SŁOŃCE I KSIĘŻYC",C_GRAY,2);
   char buf[48];
   if(wx.sunrise&&wx.sunset){
     time_t sr=wx.sunrise,ss=wx.sunset;
@@ -601,16 +807,16 @@ static void screenSunMoon(){
     iconSun(40,84,16);
     snprintf(buf,sizeof buf,"%02d:%02d",srH,srM);
     drawText(84,62,buf,C_YELLOW,4);
-    drawText(84,96,"wschod",C_GRAY,2);
+    drawText(84,96,"wschód",C_GRAY,2);
     snprintf(buf,sizeof buf,"%02d:%02d",b->tm_hour,b->tm_min);
     drawText(84,122,buf,C_ORANGE,4);
-    drawText(84,156,"zachod",C_GRAY,2);
+    drawText(84,156,"zachód",C_GRAY,2);
     fillCircle(40,140,14,C_ORANGE);
   }
   double age=moonAge();
   iconMoonPhase(45,205,22,age);
   double illum=(1-cos(2*PI*age/29.53058867))/2*100;
-  snprintf(buf,sizeof buf,"ksiezyc %.0f%%",illum);
+  snprintf(buf,sizeof buf,"księżyc %.0f%%",illum);
   drawText(84,192,buf,C_LGRAY,2);
   snprintf(buf,sizeof buf,"wiek %.1f dnia",age);
   drawText(84,212,buf,C_GRAY,2);
@@ -619,7 +825,7 @@ static void screenSunMoon(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v0.9.0");
+  Serial.println("\nFlyLokietek Weather Cube v1.0.0");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
@@ -653,8 +859,10 @@ void setup(){
   server.on("/save",HTTP_POST,handleSave);
   server.on("/api",handleApi);
   server.on("/beep",handleBeep);
+  server.on("/alarm",handleAlarmTest);
   server.on("/led",handleLed);
   server.on("/button",handleButton);
+  server.on("/backlight",handleBacklight);
   server.on("/brightness",handleBrightness);
   updater.setup(&server,"/update");
   pinMode(PIN_BUTTON,INPUT_PULLDOWN_16);
@@ -694,6 +902,11 @@ void loop(){
       alarmRing();
       lastScreen=0;
     }
+    if(alarmTestReq){
+      alarmTestReq=false;
+      alarmRing();
+      lastScreen=0;
+    }
     if(snoozeUntil&&now>=snoozeUntil){
       snoozeUntil=0;
       alarmRing();
@@ -720,9 +933,7 @@ void loop(){
       default:screenSunMoon();break;
     }
     screen=(screen+1)%3;
-    time_t now=time(nullptr);struct tm*lt=localtime(&now);
-    bool night=lt&&lt->tm_year>120&&(lt->tm_hour>=23||lt->tm_hour<6);
-    analogWrite(PIN_BL,night?900:0);
+    applyBacklight();
   }
   delay(10);
 }

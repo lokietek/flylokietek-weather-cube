@@ -4,7 +4,7 @@ Stacja pogodowa dla pilota motoparalotni (PPG) na taniej chińskiej kostce
 „Smart Weather Clock" (ESP-12F + ST7789 240×240) z własnym firmware.
 Odpowiada na pytanie: **czy jutro da się latać?**
 
-Status: **potwierdzone na sprzęcie 24.12.2026** (v0.9.0).
+Status: **potwierdzone na sprzęcie 24.12.2026** (v1.0.0).
 
 ![Ekran pogody](photos/screen-now.jpg)
 ![Prognoza na jutro z werdyktem](photos/screen-tomorrow.jpg)
@@ -48,7 +48,7 @@ USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
 1. Podepnij przejściówkę USB-UART **3,3 V**: GND→GND, TXD→RXD, RXD→TXD.
    Kostkę zasilaj z jej USB-C, nie z przejściówki.
 2. Zewrzyj **GPIO0 do GND** przed włączeniem zasilania (tryb programowania).
-3. Wgraj `FlyLokietek-Weather-Cube-v0.9.0.bin` z Release web flasherem
+3. Wgraj `FlyLokietek-Weather-Cube-v1.0.0.bin` z Release web flasherem
    pod adres **`0x0`**.
 4. Odłącz GPIO0 od GND i zrestartuj. Aktualizacje: OTA przez
    `http://<IP kostki>/update`.
@@ -99,7 +99,7 @@ i pasywnym) oraz endpoint `http://<IP kostki>/beep` do powtórzenia testu.
 
 ![Płytka z dolutowanym rezystorem, tranzystorem i buzzerem](photos/pcb-buzzer.jpg)
 
-## LED WS2812 i budzik (v0.9.0)
+## LED WS2812 i budzik (v1.0.0)
 
 Pasek WS2812 jest sterowany z **GPIO4** (pady G/V/O na PCB; w wersji
 ekonomicznej trzeba dolutować diody/pasek). Firmware obsługuje 8 diod:
@@ -111,8 +111,13 @@ ekonomicznej trzeba dolutować diody/pasek). Firmware obsługuje 8 diod:
 - **budzik** ustawiany w portalu (godzina + włącz/wyłącz): ekran
   „BUDZIK!”, melodia na buzzerze i miganie LED czerwony ↔ niebieski
   na 100% jasności; ikonka dzwoneczka przy zegarze, gdy budzik włączony,
-- **tryb nocny**: LED-y wygaszone 23:00–06:00 (budzik dalej miga
-  na 100%),
+- **tryb nocny**: LED-y wygaszone, ekran przygaszony (budzik dalej
+  miga na 100%); przełączanie wg własnych godzin albo wschodu/zachodu
+  słońca, osobna jasność podświetlenia na dzień i noc,
+- **motyw**: grafitowy w dzień, czarny w nocy; opcja wysokiego
+  kontrastu (czarne tło, białe napisy i ikonki),
+- **polskie znaki** na ekranie (ą ć ę ł ń ó ś ź ż), miasto w oryginale
+  (np. KOŁOBRZEG), szybkie odświeżanie ekranów,
 - **przycisk na GPIO16** (między 3,3 V a GPIO16, rezystor 10 kΩ
   z GPIO16 do GND; pin zweryfikowany jako wolny): podczas budzika
   drzemka (czas 1–60 min ustawiany w portalu), poza budzikiem
