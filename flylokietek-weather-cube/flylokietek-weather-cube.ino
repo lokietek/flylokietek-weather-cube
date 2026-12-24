@@ -1,3 +1,4 @@
+// Kod powstal przy pomocy AI (Muse); testy na sprzecie: FlyLokietek.
 // FlyLokietek Weather Cube v1.1.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.

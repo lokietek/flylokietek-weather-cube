@@ -154,6 +154,8 @@ MQTT z auto-discovery do Home Assistanta.
 ## Autor i licencja
 
 FlyLokietek — paramotoholik, motoparalotnia PPG.
+Kod powstał przy pomocy AI (Muse); testy na sprzęcie i decyzje
+projektowe: FlyLokietek.
 YouTube / TikTok / Instagram: **@flylokietek**.
 
 Licencja MIT — patrz [LICENSE](LICENSE).
