@@ -1,0 +1,89 @@
+# FlyLokietek Weather Cube
+
+Stacja pogodowa dla pilota motoparalotni (PPG) na taniej chińskiej kostce
+„Smart Weather Clock" (ESP-12F + ST7789 240×240) z własnym firmware.
+Odpowiada na pytanie: **czy jutro da się latać?**
+
+Status: **potwierdzone na sprzęcie 24.12.2026** (v0.3.2).
+
+![Ekran pogody](photos/screen-now.jpg)
+![Prognoza na jutro z werdyktem](photos/screen-tomorrow.jpg)
+![Słońce i księżyc](photos/screen-sun-moon.jpg)
+
+## Ekrany
+
+Zegar HH:MM:SS jest na górze każdego ekranu, ekrany rotują co 8 s:
+
+1. **Teraz** — miasto, ikonka pogody (słońce, chmury, deszcz, burza, śnieg,
+   mgła; po zachodzie słońca księżyc z prawdziwą fazą), temperatura
+   i odczuwalna, wiatr stały w m/s z kierunkiem i strzałką, porywy.
+2. **Jutro** — prognoza na następny dzień (południe, min/max, wiatr, porywy)
+   z werdyktem PPG:
+   - 🟢 **DA SIĘ LATAĆ!** — brak deszczu, wiatr stały do 3 m/s, porywy do 6 m/s
+   - 🟡 **GRANICZNIE** — stały do 4,5 m/s, porywy do 9 m/s
+   - 🔴 **ZA SILNY WIATR** / **DESZCZ – NIE LATAĆ**
+3. **Słońce i księżyc** — wschód, zachód, oświetlenie i wiek księżyca.
+
+Dane: OpenWeatherMap (bieżąca pogoda + prognoza 5-dniowa), odświeżanie
+co 10 min, przygaszanie nocne 23:00–06:00.
+
+## Sprzęt
+
+Ta sama kostka co w projekcie
+[FlyLokietek Counter](https://github.com/lokietek/flylokietek-counter) —
+tam znajdziesz zdjęcia wnętrza i dokładną tabelę podłączenia wyświetlacza.
+W skrócie: ESP-12F (ESP8266, 4 MB flash), ST7789 240×240:
+CLK=GPIO14, MOSI=GPIO13, DC=GPIO0, RST=GPIO2, **CS na stałe do GND
+(wymaga SPI mode 3)**, podświetlenie GPIO5 aktywne niskim poziomem.
+USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
+
+## Wgrywanie
+
+> **Najpierw zrób pełny backup fabrycznego firmware!** Odczytaj cały flash
+> (adres `0x0`, długość `0x400000`) i zachowaj prywatnie — backup zawiera
+> hasło Wi-Fi i klucze API.
+
+1. Podepnij przejściówkę USB-UART **3,3 V**: GND→GND, TXD→RXD, RXD→TXD.
+   Kostkę zasilaj z jej USB-C, nie z przejściówki.
+2. Zewrzyj **GPIO0 do GND** przed włączeniem zasilania (tryb programowania).
+3. Wgraj `FlyLokietek-Weather-Cube-v0.3.2.bin` z Release web flasherem
+   pod adres **`0x0`**.
+4. Odłącz GPIO0 od GND i zrestartuj. Aktualizacje: OTA przez
+   `http://<IP kostki>/update`.
+
+## Konfiguracja
+
+1. Po pierwszym starcie kostka tworzy sieć Wi-Fi **`FlyLokietek-Weather`**.
+2. Połącz się z nią i otwórz **http://192.168.4.1** — wpisz SSID i hasło
+   Wi-Fi, miasto (np. `Kolobrzeg,PL`; polskie znaki są automatycznie
+   zamieniane na ASCII) oraz własny **klucz OpenWeatherMap API**
+   (darmowy na openweathermap.org). Wszystko zapisuje się w EEPROM
+   urządzenia — klucz nie występuje w kodzie.
+3. Po restarcie kostka pokazuje swój adres IP; portal działa też pod tym
+   adresem.
+
+## Home Assistant
+
+`http://<IP kostki>/api` zwraca JSON z bieżącą pogodą, fazą księżyca
+i prognozą na jutro — do podpięcia jako REST sensor w Home Assistancie.
+
+## Kompilacja
+
+Arduino (ESP8266 core 3.1.2), płytka **Generic ESP8266 Module**:
+
+- Flash Size: **4MB (FS:2MB OTA:~1019KB)** (`eesz=4M2M`)
+- CPU Frequency: 80 MHz, Crystal: 26 MHz
+- Szkic: `flylokietek-weather-cube/flylokietek-weather-cube.ino`
+  (+ `glcdfont.h`, czcionka 5×7 z Adafruit GFX, licencja BSD)
+
+## Plany
+
+LED jako sygnalizator warunków, buzzer + przycisk i budzik, MQTT
+z auto-discovery do Home Assistanta.
+
+## Autor i licencja
+
+FlyLokietek — paramotoholik, motoparalotnia PPG.
+YouTube / TikTok / Instagram: **@flylokietek**.
+
+Licencja MIT — patrz [LICENSE](LICENSE).
