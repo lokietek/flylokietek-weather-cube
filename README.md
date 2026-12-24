@@ -4,7 +4,7 @@ Stacja pogodowa dla pilota motoparalotni (PPG) na taniej chińskiej kostce
 „Smart Weather Clock" (ESP-12F + ST7789 240×240) z własnym firmware.
 Odpowiada na pytanie: **czy jutro da się latać?**
 
-Status: **potwierdzone na sprzęcie 24.12.2026** (v0.4.0).
+Status: **potwierdzone na sprzęcie 24.12.2026** (v0.5.0).
 
 ![Ekran pogody](photos/screen-now.jpg)
 ![Prognoza na jutro z werdyktem](photos/screen-tomorrow.jpg)
@@ -48,7 +48,7 @@ USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
 1. Podepnij przejściówkę USB-UART **3,3 V**: GND→GND, TXD→RXD, RXD→TXD.
    Kostkę zasilaj z jej USB-C, nie z przejściówki.
 2. Zewrzyj **GPIO0 do GND** przed włączeniem zasilania (tryb programowania).
-3. Wgraj `FlyLokietek-Weather-Cube-v0.4.0.bin` z Release web flasherem
+3. Wgraj `FlyLokietek-Weather-Cube-v0.5.0.bin` z Release web flasherem
    pod adres **`0x0`**.
 4. Odłącz GPIO0 od GND i zrestartuj. Aktualizacje: OTA przez
    `http://<IP kostki>/update`.
@@ -80,9 +80,26 @@ Arduino (ESP8266 core 3.1.2), płytka **Generic ESP8266 Module**:
 - Szkic: `flylokietek-weather-cube/flylokietek-weather-cube.ino`
   (+ `glcdfont.h`, czcionka 5×7 z Adafruit GFX, licencja BSD)
 
+## Buzzer (opcjonalnie, wymaga lutowania)
+
+W wersji ekonomicznej kostki buzzer, tranzystor i rezystor nie są
+obsadzone, ale ścieżki są na PCB — buzzer jest sterowany z **GPIO12**
+(zweryfikowane miernikiem i testem dźwięku 24.12.2026). Żeby go uruchomić,
+dolutuj na puste pady:
+
+- **rezystor 1 kΩ** (0805),
+- **tranzystor NPN** w SOT-23 (np. S8050, MMBT2222A) **albo mały MOSFET**
+  logic-level (np. AO3400),
+- **buzzer** na napięcie zgodne z zasilaniem padów (sprawdź miernikiem
+  pad „+” buzzera).
+
+Firmware od v0.5.0 obsługuje buzzer: test dźwięku po starcie
+(stałe napięcie + tony PWM 1/1,5/2 kHz, działa z buzzerem aktywnym
+i pasywnym) oraz endpoint `http://<IP kostki>/beep` do powtórzenia testu.
+
 ## Plany
 
-LED jako sygnalizator warunków, buzzer + przycisk i budzik, MQTT
+LED jako sygnalizator warunków, przycisk i budzik, MQTT
 z auto-discovery do Home Assistanta.
 
 ## Autor i licencja

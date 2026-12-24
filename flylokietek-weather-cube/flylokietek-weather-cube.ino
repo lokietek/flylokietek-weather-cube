@@ -1,4 +1,4 @@
-// FlyLokietek Weather Cube v0.4.0 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v0.5.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -18,6 +18,7 @@
 #define PIN_DC 0
 #define PIN_RST 2
 #define PIN_BL 5
+#define PIN_BUZZER 12
 
 // ---------- display ----------
 static void cmd(uint8_t c){digitalWrite(PIN_DC,LOW);SPI.transfer(c);}
@@ -322,6 +323,21 @@ static const char* flyVerdict(){
   if(!rain&&wx.fcWind<=4.5&&g<=9.0)return "GRANICZNIE";
   return rain?"DESZCZ":"ZA SILNY WIATR";
 }
+static void buzzerTest(){
+  // 1) DC high: active buzzer beeps, passive stays silent
+  pinMode(PIN_BUZZER,OUTPUT);
+  digitalWrite(PIN_BUZZER,HIGH);delay(400);
+  digitalWrite(PIN_BUZZER,LOW);delay(300);
+  // 2) PWM tones: passive buzzer plays melody
+  tone(PIN_BUZZER,1000,300);delay(400);
+  tone(PIN_BUZZER,1500,300);delay(400);
+  tone(PIN_BUZZER,2000,500);delay(600);
+  noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
+}
+static void handleBeep(){
+  server.send(200,"text/plain","beep test: DC 400ms, then 1k/1.5k/2kHz tones");
+  buzzerTest();
+}
 static void handleApi(){
   char buf[640];
   snprintf(buf,sizeof buf,
@@ -457,7 +473,7 @@ static void screenSunMoon(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v0.4.0");
+  Serial.println("\nFlyLokietek Weather Cube v0.5.0");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
@@ -490,8 +506,10 @@ void setup(){
   server.on("/",handleRoot);
   server.on("/save",HTTP_POST,handleSave);
   server.on("/api",handleApi);
+  server.on("/beep",handleBeep);
   updater.setup(&server,"/update");
   server.begin();
+  buzzerTest();
   lastFetch=millis()-600000;
 }
 
