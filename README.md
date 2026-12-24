@@ -97,6 +97,8 @@ Firmware od v0.5.0 obsługuje buzzer: test dźwięku po starcie
 (stałe napięcie + tony PWM 1/1,5/2 kHz, działa z buzzerem aktywnym
 i pasywnym) oraz endpoint `http://<IP kostki>/beep` do powtórzenia testu.
 
+![Płytka z dolutowanym rezystorem, tranzystorem i buzzerem](photos/pcb-buzzer.jpg)
+
 ## Plany
 
 LED jako sygnalizator warunków, przycisk i budzik, MQTT
