@@ -4,7 +4,7 @@ Stacja pogodowa dla pilota motoparalotni (PPG) na taniej chińskiej kostce
 „Smart Weather Clock" (ESP-12F + ST7789 240×240) z własnym firmware.
 Odpowiada na pytanie: **czy jutro da się latać?**
 
-Status: **potwierdzone na sprzęcie 24.12.2026** (v0.5.0).
+Status: **potwierdzone na sprzęcie 24.12.2026** (v0.7.3).
 
 ![Ekran pogody](photos/screen-now.jpg)
 ![Prognoza na jutro z werdyktem](photos/screen-tomorrow.jpg)
@@ -48,7 +48,7 @@ USB-C służy tylko do zasilania (brak układu USB-UART w wersji ekonomicznej).
 1. Podepnij przejściówkę USB-UART **3,3 V**: GND→GND, TXD→RXD, RXD→TXD.
    Kostkę zasilaj z jej USB-C, nie z przejściówki.
 2. Zewrzyj **GPIO0 do GND** przed włączeniem zasilania (tryb programowania).
-3. Wgraj `FlyLokietek-Weather-Cube-v0.5.0.bin` z Release web flasherem
+3. Wgraj `FlyLokietek-Weather-Cube-v0.7.3.bin` z Release web flasherem
    pod adres **`0x0`**.
 4. Odłącz GPIO0 od GND i zrestartuj. Aktualizacje: OTA przez
    `http://<IP kostki>/update`.
@@ -99,10 +99,23 @@ i pasywnym) oraz endpoint `http://<IP kostki>/beep` do powtórzenia testu.
 
 ![Płytka z dolutowanym rezystorem, tranzystorem i buzzerem](photos/pcb-buzzer.jpg)
 
+## LED WS2812 i budzik (v0.7.3)
+
+Pasek WS2812 jest sterowany z **GPIO4** (pady G/V/O na PCB; w wersji
+ekonomicznej trzeba dolutować diody/pasek). Firmware obsługuje 8 diod:
+
+- kolor werdyktu na jutro: zielony = da się latać, pomarańczowy =
+  granicznie, czerwony = nie latać,
+- jasność ustawiana suwakiem w portalu WWW (działa na żywo, zapisywana
+  w EEPROM), test kolorów po starcie i przez `http://<IP kostki>/led`,
+- **budzik** ustawiany w portalu (godzina + włącz/wyłącz): ekran
+  „BUDZIK!”, melodia na buzzerze i miganie LED czerwony ↔ niebieski
+  na 100% jasności; ikonka dzwoneczka przy zegarze, gdy budzik włączony.
+
 ## Plany
 
-LED jako sygnalizator warunków, przycisk i budzik, MQTT
-z auto-discovery do Home Assistanta.
+Przycisk (drzemka/ekrany), MQTT z auto-discovery do Home Assistanta,
+melodia przy zmianie werdyktu, tryb nocny LED.
 
 ## Autor i licencja
 

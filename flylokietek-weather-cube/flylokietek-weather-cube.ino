@@ -1,4 +1,4 @@
-// FlyLokietek Weather Cube v0.5.0 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v0.7.3 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -19,6 +19,8 @@
 #define PIN_RST 2
 #define PIN_BL 5
 #define PIN_BUZZER 12
+#define PIN_WS2812 4
+#define WS2812_COUNT 8
 
 // ---------- display ----------
 static void cmd(uint8_t c){digitalWrite(PIN_DC,LOW);SPI.transfer(c);}
@@ -131,7 +133,7 @@ static void drawIcon(const String&icon,int cx,int cy,int r,double moonAge){
 }
 
 // ---------- config ----------
-struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];};
+struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;};
 static Config cfg;
 static ESP8266WebServer server(80);
 static ESP8266HTTPUpdateServer updater;
@@ -151,6 +153,10 @@ static bool loadCfg(){
   if(!sane(cfg.city,40))strcpy(cfg.city,"Koszalin,PL");
   {String n=normalizeCity(cfg.city);strncpy(cfg.city,n.c_str(),40);cfg.city[40]=0;}
   if(!sane(cfg.owmKey,40))cfg.owmKey[0]=0;
+  if(cfg.ledBright>100)cfg.ledBright=70;
+  if(cfg.alarmH>23)cfg.alarmH=7;
+  if(cfg.alarmM>59)cfg.alarmM=0;
+  if(cfg.alarmOn>1)cfg.alarmOn=0;
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
 }
 static void handleRoot(){
@@ -161,6 +167,10 @@ static void handleRoot(){
     "Haslo Wi-Fi<br><input name=pass type=password><br><br>"
     "Miasto (np. Koszalin,PL)<br><input name=city value='"+String(cfg.city)+"'><br><br>"
     "OpenWeatherMap API key<br><input name=key value='"+String(cfg.owmKey)+"'><br><br>"
+    "Jasnosc LED WS2812: <span id=bv>"+String(cfg.ledBright)+"</span>%<br>"
+    "<input type=range name=bright min=0 max=100 value='"+String(cfg.ledBright)+"' oninput='bv.textContent=this.value' onchange='fetch(\"/brightness?value=\"+this.value)'><br><br>"
+    "Budzik<br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
+    "<label><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><br>"
     "<input type=submit value='Zapisz i restartuj'></form>"
     "<p><a style='color:#6cf' href=/update>Aktualizacja firmware (OTA)</a> | "
     "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p></body></html>";
@@ -201,6 +211,10 @@ static void handleSave(){
   if(city.length()){strncpy(cfg.city,city.c_str(),40);cfg.city[40]=0;}
   String key=server.arg("key");key.trim();
   strncpy(cfg.owmKey,key.c_str(),40);cfg.owmKey[40]=0;
+  cfg.ledBright=constrain(server.arg("bright").toInt(),0,100);
+  String al=server.arg("alarm");
+  if(al.length()>=5){cfg.alarmH=al.substring(0,2).toInt();cfg.alarmM=al.substring(3,5).toInt();}
+  cfg.alarmOn=server.hasArg("alarmOn")?1:0;
   saveCfg();
   server.send(200,"text/html","<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center'><h2>Zapisano. Restart...</h2></body></html>");
   delay(500);ESP.restart();
@@ -323,6 +337,69 @@ static const char* flyVerdict(){
   if(!rain&&wx.fcWind<=4.5&&g<=9.0)return "GRANICZNIE";
   return rain?"DESZCZ":"ZA SILNY WIATR";
 }
+
+// ---------- WS2812 on GPIO4 (bit-bang, 80 MHz) ----------
+static int ledBrightOverride=-1; // >=0: temporary brightness (alarm)
+static void ws2812SendRaw(uint8_t r,uint8_t g,uint8_t b){
+  int br=ledBrightOverride>=0?ledBrightOverride:cfg.ledBright;
+  r=r*br/100; g=g*br/100; b=b*br/100;
+  uint8_t data[3]={g,r,b}; // GRB order
+  pinMode(PIN_WS2812,OUTPUT);
+  GPOC=(1<<PIN_WS2812);
+  delayMicroseconds(80); // clean reset before frame
+  ets_intr_lock();
+  for(int led=0;led<WS2812_COUNT;led++){
+    for(int i=0;i<3;i++){
+      uint8_t byte=data[i];
+      for(int bit=7;bit>=0;bit--){
+        if(byte&(1<<bit)){
+          GPOS=(1<<PIN_WS2812);
+          __asm__ volatile("nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;");
+          GPOC=(1<<PIN_WS2812);
+          __asm__ volatile("nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;");
+        }else{
+          GPOS=(1<<PIN_WS2812);
+          __asm__ volatile("nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;");
+          GPOC=(1<<PIN_WS2812);
+          __asm__ volatile("nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;nop;");
+        }
+      }
+    }
+  }
+  ets_intr_unlock();
+  delayMicroseconds(80); // reset/latch
+}
+static void ws2812Send(uint8_t r,uint8_t g,uint8_t b){
+  // send frame twice: first LED sometimes misses the first frame
+  ws2812SendRaw(r,g,b);
+  ws2812SendRaw(r,g,b);
+}
+static void ws2812Test(){
+  ws2812Send(255,0,0);delay(500);
+  ws2812Send(0,255,0);delay(500);
+  ws2812Send(0,0,255);delay(500);
+  ws2812Send(255,255,255);delay(500);
+  ws2812Send(0,0,0);
+}
+static void verdictLed(){
+  if(!wx.fcOk)return;
+  const char*v=flyVerdict();
+  if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
+  else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
+  else ws2812Send(180,0,0);
+}
+static void handleBrightness(){
+  if(server.hasArg("value")){
+    cfg.ledBright=constrain(server.arg("value").toInt(),0,100);
+    saveCfg();
+    verdictLed();
+  }
+  server.send(200,"text/plain",String(cfg.ledBright));
+}
+static void handleLed(){
+  server.send(200,"text/plain","WS2812 test: red, green, blue, white, off");
+  ws2812Test();
+}
 static void buzzerTest(){
   // 1) DC high: active buzzer beeps, passive stays silent
   pinMode(PIN_BUZZER,OUTPUT);
@@ -333,6 +410,36 @@ static void buzzerTest(){
   tone(PIN_BUZZER,1500,300);delay(400);
   tone(PIN_BUZZER,2000,500);delay(600);
   noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
+}
+static void alarmRing(){
+  ledBrightOverride=100; // full brightness during alarm
+  fillRect(0,30,240,210,C_BLACK);
+  drawCenter(90,"BUDZIK!",C_RED,5);
+  char buf[16];snprintf(buf,sizeof buf,"%02d:%02d",cfg.alarmH,cfg.alarmM);
+  drawCenter(150,buf,C_WHITE,4);
+  const int notes[4]={880,1175,880,1175};
+  for(int rep=0;rep<3;rep++){
+    for(int i=0;i<4;i++){
+      noTone(PIN_BUZZER);
+      if(i%2==0)ws2812Send(255,0,0); else ws2812Send(0,0,255);
+      tone(PIN_BUZZER,notes[i],350);delay(420);
+    }
+    noTone(PIN_BUZZER);
+    ws2812Send(0,0,0);
+    delay(600);
+  }
+  noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
+  ledBrightOverride=-1; // back to configured brightness
+  // restore verdict color on all LEDs (send twice for reliability)
+  if(wx.fcOk){
+    const char*v=flyVerdict();
+    for(int k=0;k<2;k++){
+      if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
+      else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
+      else ws2812Send(180,0,0);
+      delay(10);
+    }
+  }
 }
 static void handleBeep(){
   server.send(200,"text/plain","beep test: DC 400ms, then 1k/1.5k/2kHz tones");
@@ -359,6 +466,13 @@ static void drawClockBar(){
   if(lt&&lt->tm_year>120)snprintf(buf,sizeof buf,"%02d:%02d:%02d",lt->tm_hour,lt->tm_min,lt->tm_sec);
   else snprintf(buf,sizeof buf,"--:--:--");
   drawCenter(3,buf,C_WHITE,3);
+  if(cfg.alarmOn){ // small bell icon right of the clock
+    int bx=222,by=6;
+    fillCircle(bx,by+6,6,C_YELLOW);
+    fillRect(bx-7,by+10,14,3,C_YELLOW);
+    fillCircle(bx,by+16,2,C_YELLOW);
+    fillRect(bx-1,by-2,3,3,C_YELLOW);
+  }
 }
 static const char* windDir(int deg){
   static const char*dirs[8]={"N","NE","E","SE","S","SW","W","NW"};
@@ -473,7 +587,7 @@ static void screenSunMoon(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v0.5.0");
+  Serial.println("\nFlyLokietek Weather Cube v0.7.3");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
@@ -507,8 +621,11 @@ void setup(){
   server.on("/save",HTTP_POST,handleSave);
   server.on("/api",handleApi);
   server.on("/beep",handleBeep);
+  server.on("/led",handleLed);
+  server.on("/brightness",handleBrightness);
   updater.setup(&server,"/update");
   server.begin();
+  ws2812Test();
   buzzerTest();
   lastFetch=millis()-600000;
 }
@@ -518,11 +635,27 @@ void loop(){
   if(apMode){delay(10);return;}
   static int screen=0;
   static unsigned long lastScreen=0,lastClock=0;
-  if(millis()-lastClock>1000){lastClock=millis();drawClockBar();}
+  if(millis()-lastClock>1000){
+    lastClock=millis();drawClockBar();
+    static int lastAlarmDay=-1;
+    time_t now=time(nullptr);struct tm*lt=localtime(&now);
+    if(cfg.alarmOn&&lt&&lt->tm_year>120&&lt->tm_hour==cfg.alarmH&&lt->tm_min==cfg.alarmM
+       &&lt->tm_yday!=lastAlarmDay){
+      lastAlarmDay=lt->tm_yday;
+      alarmRing();
+      lastScreen=0;
+    }
+  }
   unsigned long fetchEvery=wx.ok?600000:60000; // 10 min / retry 60 s
   if(millis()-lastFetch>fetchEvery){
     lastFetch=millis();
     fetchWeather();
+    if(wx.fcOk){
+      const char*v=flyVerdict();
+      if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
+      else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
+      else ws2812Send(180,0,0);
+    }
     lastScreen=0;
   }
   if(millis()-lastScreen>8000){
