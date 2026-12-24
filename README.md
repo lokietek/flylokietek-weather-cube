@@ -133,6 +133,10 @@ ekonomicznej trzeba dolutować diody/pasek). Firmware obsługuje 8 diod:
   wyjście też przytrzymaniem >5 s, a po restarcie kostka zawsze
   startuje w trybie pogodowym. Wysoki kontrast nie działa na ten ekran.
 
+## Portal WWW
+
+![Portal WWW](photos/portal.jpg)
+
 ## Plany
 
 MQTT z auto-discovery do Home Assistanta.
