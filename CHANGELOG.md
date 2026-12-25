@@ -1,5 +1,13 @@
 # Historia zmian / Changelog
 
+## v1.7.0 (2026-12-25)
+- Wykres wiatru: rozdzielenie dnia i nocy (jaśniejsze tło godzin
+  dziennych, podpisy noc/dzień/noc)
+- Wykres wiatru w wysokim kontraście: porywy przyciemnione do 40%
+  koloru kontrastu, wiatr stały w pełnym kolorze
+- Poprawka tła zegarka na ekranie wykresu
+- Większy klawisz „Zapisz i restartuj" w portalu (obsługa telefonem)
+
 ## v1.6.1 (2026-12-25)
 - Poprawka: prognoza na jutro mogła się nie wczytywać (za duża
   odpowiedź API przy 32 wpisach); pobieranie ograniczone do 16
