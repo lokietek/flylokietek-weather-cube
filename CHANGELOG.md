@@ -1,5 +1,10 @@
 # Historia zmian / Changelog
 
+## v1.6.1 (2026-12-25)
+- Poprawka: prognoza na jutro mogła się nie wczytywać (za duża
+  odpowiedź API przy 32 wpisach); pobieranie ograniczone do 16
+  wpisów (48 h), jutro i wykres wiatru działają w całości
+
 ## v1.6.0 (2026-12-25)
 - Praca bez przycisku: opcja „przycisk GPIO16 podłączony" w portalu
   (odznaczona = GPIO16 ignorowane, brak przypadkowych przełączeń)
