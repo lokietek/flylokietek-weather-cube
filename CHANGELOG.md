@@ -1,5 +1,11 @@
 # Historia zmian / Changelog
 
+## v1.6.0 (2026-12-25)
+- Praca bez przycisku: opcja „przycisk GPIO16 podłączony" w portalu
+  (odznaczona = GPIO16 ignorowane, brak przypadkowych przełączeń)
+- Sterowanie z WWW: /press (krótkie kliknięcie), /mode
+  (pogoda/krypto info), /logo (ekran logo), linki w portalu
+
 ## v1.5.0 (2026-12-25)
 - Data i dzień tygodnia pod zegarem na pierwszym ekranie
 - Wykres wiatru na jutro (opcja „szczegółowa prognoza na jutro"
