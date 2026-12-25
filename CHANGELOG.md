@@ -1,5 +1,18 @@
 # Historia zmian / Changelog
 
+## v1.8.0 (2026-12-25)
+- Alarm: tło ekranu miga czerwony/niebieski w rytm diod LED
+- Strona aktualizacji OTA (/update) z dużymi klawiszami
+  „Wybierz plik" i „Wgraj firmware" (obsługa telefonem);
+  mechanizm wgrywania bez zmian (biblioteka)
+- Księżyc ze zdjęcia z poprawną fazą (wcześniej po pełni
+  rysował się odwrotnie); w wysokim kontraście faktura
+  zabarwiona kolorem kontrastu
+- Nowe słońce (jaskrawożółte, z promieniami) i zachód
+  słońca (pomarańczowa tarcza z granulacją za horyzontem);
+  w wysokim kontraście jednokolorowe
+- Numer wersji na ekranie logo i ekranie startowym
+
 ## v1.7.0 (2026-12-25)
 - Wykres wiatru: rozdzielenie dnia i nocy (jaśniejsze tło godzin
   dziennych, podpisy noc/dzień/noc)

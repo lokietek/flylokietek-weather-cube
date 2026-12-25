@@ -1,5 +1,5 @@
 // Kod powstal przy pomocy AI (Muse); testy na sprzecie: FlyLokietek.
-// FlyLokietek Weather Cube v1.1.0 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v1.8.0 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -15,6 +15,12 @@
 #include <time.h>
 #include <math.h>
 #include "glcdfont.h"
+#include "btclogo.h"
+#include "logos.h"
+#include "icons.h"
+#include "avatar.h"
+#include "moon.h"
+#define FW_VERSION "v1.8.0"
 
 #define PIN_DC 0
 #define PIN_RST 2
@@ -174,11 +180,32 @@ static void drawCenter(int y,const char*s,uint16_t col,int scale){
 
 // ---------- weather icons (cx,cy center, r ~ radius) ----------
 static void iconSun(int cx,int cy,int r){
-  for(int a=0;a<8;a++){
-    float t=a*PI/4;
-    drawLine(cx+cos(t)*(r+4),cy+sin(t)*(r+4),cx+cos(t)*(r+12),cy+sin(t)*(r+12),C_YELLOW,3);
+
+  for(int a=0;a<12;a++){
+    float t=a*PI/6;
+    drawLine(cx+cos(t)*(r+3),cy+sin(t)*(r+3),cx+cos(t)*(r+11),cy+sin(t)*(r+11),0xFFE0,4);
   }
-  fillCircle(cx,cy,r,C_YELLOW);
+  fillCircle(cx,cy,r,0xFFE0);          // bright yellow
+  fillCircle(cx,cy,r*3/4,0xFFF3);      // pale core
+
+}
+static void iconSunset(int cx,int cy,int r){
+
+  int horizon=cy+r/3;
+  for(int y=-r;y<=r;y++){
+    if(cy+y>horizon)break;
+    int w=(int)sqrt((double)(r*r-y*y));
+    for(int x=-w;x<=w;x++){
+      double d=sqrt((double)(x*x+y*y))/r;
+      int g=(int)(200-140*d);                       // orange, darker at edge
+      int n=((x*73+y*149)&31)-16;                  // granulation texture
+      g+=n; if(g<40)g=40; if(g>255)g=255;
+      uint16_t c=(31<<11)|((g>>2)<<5)|2;
+      fillRect(cx+x,cy+y,1,1,c);
+    }
+  }
+  fillRect(cx-r-8,horizon,2*r+17,3,0xFD20);         // horizon line
+
 }
 static void iconCloud(int cx,int cy,int r,uint16_t col){
   fillCircle(cx-r/2,cy,r*2/3,col);
@@ -189,37 +216,57 @@ static void iconCloud(int cx,int cy,int r,uint16_t col){
   fillCircle(cx+r*2/3,cy+r*2/3,r/3,col);
 }
 static void iconMoonPhase(int cx,int cy,int r,double age){ // age 0..29.53
+  bool saveHc=hcMode;hcMode=false; // grayscale texture allowed in HC
   double phase=age/29.53058867;            // 0=new, 0.5=full
-  fillCircle(cx,cy,r,C_DARK);
+  double k=cos(2*PI*phase);                // terminator position
   for(int y=-r;y<=r;y++){
-    int w=sqrt(r*r-y*y);
-    double k=cos(2*PI*phase);              // terminator position
+    int w=(int)sqrt((double)(r*r-y*y));
     int xEdge=(int)(k*w);
-    if(phase<0.5) fillRect(cx+xEdge,cy+y,w-xEdge,1,C_LGRAY);   // waxing: right lit
-    else          fillRect(cx-w,cy+y,w+xEdge,1,C_LGRAY);       // waning: left lit
+    for(int x=-w;x<=w;x++){
+      bool lit = phase<0.5 ? (x>=xEdge) : (x<=-xEdge);
+      int px=(x+r)*63/(2*r), py=(y+r)*63/(2*r);
+      int v=pgm_read_byte(&moonPhoto[py*64+px]);
+      if(!lit)v=v/8; // dark side barely visible
+      uint16_t c;
+      if(saveHc){ // tint texture with HC color, keep luminance
+        int r5=((hcCol>>11)&31)*v/255, g6=((hcCol>>5)&63)*v/255, b5=(hcCol&31)*v/255;
+        c=(r5<<11)|(g6<<5)|b5;
+      }else c=((v>>3)<<11)|((v>>2)<<5)|(v>>3);
+      fillRect(cx+x,cy+y,1,1,c);
+    }
+  }
+
+  hcMode=saveHc;
+}
+static void drawMaskIcon(const uint8_t*bmp,int cx,int cy,uint16_t col){
+  for(int y=0;y<72;y++){
+    int x=0;
+    while(x<72){
+      bool on=(pgm_read_byte(&bmp[y*9+x/8])>>(7-x%8))&1;
+      int x0=x;
+      while(x<72&&(((pgm_read_byte(&bmp[y*9+x/8])>>(7-x%8))&1)==on))x++;
+      if(on)fillRect(cx-36+x0,cy-36+y,x-x0,1,col);
+    }
   }
 }
 static void drawIcon(const String&icon,int cx,int cy,int r,double moonAge){
-  String code=icon.substring(0,2);
-  bool night=icon.endsWith("n");
-  if(code=="01"){ if(night)iconMoonPhase(cx,cy,r,moonAge); else iconSun(cx,cy,r); }
-  else if(code=="02"){ if(night)iconMoonPhase(cx-r/2,cy-r/2,r*2/3,moonAge); else iconSun(cx-r/2,cy-r/2,r*2/3);
-                       iconCloud(cx+r/3,cy+r/3,r*3/4,C_LGRAY); }
-  else if(code=="03"||code=="04"){ iconCloud(cx,cy,r,C_GRAY); }
-  else if(code=="09"||code=="10"){ iconCloud(cx,cy-r/3,r*3/4,C_LGRAY);
-    for(int i=-1;i<=1;i++)drawLine(cx+i*r/2,cy+r/2,cx+i*r/2-4,cy+r,C_CYAN,3); }
-  else if(code=="11"){ iconCloud(cx,cy-r/3,r*3/4,C_GRAY);
-    drawLine(cx+2,cy+r/3,cx-6,cy+r*2/3,C_YELLOW,4);
-    drawLine(cx-6,cy+r*2/3,cx+4,cy+r*2/3,C_YELLOW,4);
-    drawLine(cx+4,cy+r*2/3,cx-4,cy+r+4,C_YELLOW,4); }
-  else if(code=="13"){ iconCloud(cx,cy-r/3,r*3/4,C_WHITE);
-    for(int i=-1;i<=1;i++)fillCircle(cx+i*r/2,cy+r*3/4,3,C_WHITE); }
-  else if(code=="50"){ for(int i=0;i<3;i++)fillRect(cx-r,cy-r/2+i*r/2,2*r,4,C_GRAY); }
-  else { if(night)iconMoonPhase(cx,cy,r,moonAge); else iconSun(cx,cy,r); }
+  (void)r;(void)moonAge;
+  String c=icon.length()>=2?icon.substring(0,2):"01";
+  bool night=icon.length()>=3&&icon[2]=='n';
+  const uint8_t*bmp=icon_sun;uint16_t col=C_YELLOW;
+  if(c=="01"){bmp=night?icon_mooncloud:icon_sun;col=night?C_WHITE:C_YELLOW;}
+  else if(c=="02"){bmp=night?icon_mooncloud:icon_suncloud;col=C_WHITE;}
+  else if(c=="03"||c=="04"){bmp=icon_cloud;col=C_WHITE;}
+  else if(c=="09"){bmp=night?icon_rainmoon:icon_rain;col=0x87FF;}
+  else if(c=="10"){bmp=night?icon_rainmoon:icon_rainsun;col=0x87FF;}
+  else if(c=="11"){bmp=night?icon_stormmoon:icon_storm;col=C_YELLOW;}
+  else if(c=="13"){bmp=icon_snow;col=C_WHITE;}
+  else if(c=="50"){bmp=icon_wind;col=C_GRAY;}
+  drawMaskIcon(bmp,cx,cy,col);
 }
 
 // ---------- config ----------
-struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;uint8_t hcColor;};
+struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;uint8_t hcColor;uint8_t btcOn;uint8_t ledNight;uint8_t detailedFc;uint8_t extraNight;uint8_t noRotateWx;uint8_t noRotateCrypto;uint8_t noButton;};
 static Config cfg;
 static ESP8266WebServer server(80);
 static ESP8266HTTPUpdateServer updater;
@@ -249,7 +296,7 @@ static bool loadCfg(){
   if(cfg.alarmH>23)cfg.alarmH=7;
   if(cfg.alarmM>59)cfg.alarmM=0;
   if(cfg.alarmOn>1)cfg.alarmOn=0;
-  if(cfg.snoozeMin<1||cfg.snoozeMin>60)cfg.snoozeMin=10;
+  if(cfg.snoozeMin>60)cfg.snoozeMin=10; // 0 = no snooze function
   if(cfg.blBright<5||cfg.blBright>100)cfg.blBright=100;
   if(cfg.themeMode>1)cfg.themeMode=0;
   if(cfg.nightStartH>23){cfg.nightStartH=23;cfg.nightStartM=0;}
@@ -261,6 +308,13 @@ static bool loadCfg(){
   if(cfg.bgNight>6)cfg.bgNight=2;
   if(cfg.highContrast>1)cfg.highContrast=0;
   if(cfg.hcColor>5)cfg.hcColor=0;
+  if(cfg.btcOn>1)cfg.btcOn=0;
+  if(cfg.ledNight>1)cfg.ledNight=0;
+  if(cfg.detailedFc>1)cfg.detailedFc=0;
+  if(cfg.extraNight>1)cfg.extraNight=0;
+  if(cfg.noRotateWx>1)cfg.noRotateWx=0;
+  if(cfg.noRotateCrypto>1)cfg.noRotateCrypto=0;
+  if(cfg.noButton>1)cfg.noButton=0;
   hcMode=cfg.highContrast;hcCol=hcPalette[cfg.hcColor];
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
 }
@@ -288,21 +342,28 @@ static void handleRoot(){
     "OpenWeatherMap API key<br><input name=key value='"+String(cfg.owmKey)+"'><br><br>"
     "Jasnosc LED WS2812: <span id=bv>"+String(cfg.ledBright)+"</span>%<br>"
     "<input type=range name=bright min=0 max=100 value='"+String(cfg.ledBright)+"' oninput='bv.textContent=this.value' onchange='fetch(\"/brightness?value=\"+this.value)'><br><br>"
-    "Jasnosc podswietlenia ekranu: <span id=blv>"+String(cfg.blBright)+"</span>%<br>"
+    "Jasnosc podswietlenia w dzien: <span id=blv>"+String(cfg.blBright)+"</span>%<br>"
     "<input type=range name=blbright min=5 max=100 value='"+String(cfg.blBright)+"' oninput='blv.textContent=this.value' onchange='fetch(\"/backlight?value=\"+this.value)'><br><br>"
-    "Budzik<br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
-    "<label><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><br>"
-    "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=1 max=60 value='"+String(cfg.snoozeMin)+"'><br><br>"
     "Jasnosc podswietlenia w nocy: <span id=blnv>"+String(cfg.blNight)+"</span>%<br>"
     "<input type=range name=blnight min=1 max=100 value='"+String(cfg.blNight)+"' oninput='blnv.textContent=this.value' onchange='fetch(\"/backlight?night=\"+this.value)'><br><br>"
+    "Budzik<br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
+    "<label><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><br>"
+    "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=0 max=60 value='"+String(cfg.snoozeMin)+"'><br><br>"
     "<label><input type=checkbox name=highContrast value=1"+String(cfg.highContrast?" checked":"")+"> wysoki kontrast (czarne tlo)</label><br>"
-    "Kolor wysokiego kontrastu: <select name=hcColor>"+hcOptions(cfg.hcColor)+"</select><br><br>"
+    "Kolor wysokiego kontrastu: <select name=hcColor>"+hcOptions(cfg.hcColor)+"</select><br>"
+    "<label><input type=checkbox name=ledNight value=1"+String(cfg.ledNight?" checked":"")+"> LED werdyktu dziala w trybie nocnym</label><br>"
+    "<label><input type=checkbox name=detailedFc value=1"+String(cfg.detailedFc?" checked":"")+"> szczegolowa prognoza na jutro (wykres wiatru)</label><br>"
+    "<label><input type=checkbox name=extraNight value=1"+String(cfg.extraNight?" checked":"")+"> tryb extra nocny (tylko zegar w nocy)</label><br>"
+    "<label><input type=checkbox name=rotateWx value=1"+String(cfg.noRotateWx?"":" checked")+"> przewijaj ekrany pogodowe</label><br>"
+    "<label><input type=checkbox name=rotateCrypto value=1"+String(cfg.noRotateCrypto?"":" checked")+"> przewijaj ekrany trybu krypto info</label><br>"
+    "<label><input type=checkbox name=buttonOn value=1"+String(cfg.noButton?"":" checked")+"> przycisk GPIO16 podlaczony</label><br><br>"
+    "Sterowanie z WWW: <a href=/press>klik</a> | <a href=/mode>pogoda/krypto</a> | <a href=/logo>logo</a><br><br>"
     "Tryb nocny: <select name=themeMode>"
     "<option value=0"+String(cfg.themeMode==0?" selected":"")+">wg godzin</option>"
     "<option value=1"+String(cfg.themeMode==1?" selected":"")+">wg wschodu/zachodu slonca</option></select><br>"
     "Noc od <input type=time name=nightStart value='"+String(cfg.nightStartH<10?"0":"")+String(cfg.nightStartH)+":"+String(cfg.nightStartM<10?"0":"")+String(cfg.nightStartM)+"'> "
     "do <input type=time name=nightEnd value='"+String(cfg.nightEndH<10?"0":"")+String(cfg.nightEndH)+":"+String(cfg.nightEndM<10?"0":"")+String(cfg.nightEndM)+"'><br><br>"
-    "<input type=submit value='Zapisz i restartuj'></form>"
+    "<input type=submit value='Zapisz i restartuj' style='font-size:22px;padding:16px 40px'></form>"
     "<p><a style='color:#6cf' href=/update>Aktualizacja firmware (OTA)</a> | "
     "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p></body></html>";
   server.send(200,"text/html",h);
@@ -368,11 +429,17 @@ static void handleSave(){
   String al=server.arg("alarm");
   if(al.length()>=5){cfg.alarmH=al.substring(0,2).toInt();cfg.alarmM=al.substring(3,5).toInt();}
   cfg.alarmOn=server.hasArg("alarmOn")?1:0;
-  cfg.snoozeMin=constrain(server.arg("snooze").toInt(),1,60);
+  cfg.snoozeMin=constrain(server.arg("snooze").toInt(),0,60);
   cfg.blBright=constrain(server.arg("blbright").toInt(),5,100);
   cfg.blNight=constrain(server.arg("blnight").toInt(),1,100);
   cfg.highContrast=server.hasArg("highContrast")?1:0;
   cfg.hcColor=constrain(server.arg("hcColor").toInt(),0,5);
+  cfg.ledNight=server.hasArg("ledNight")?1:0;
+  cfg.detailedFc=server.hasArg("detailedFc")?1:0;
+  cfg.extraNight=server.hasArg("extraNight")?1:0;
+  cfg.noRotateWx=server.hasArg("rotateWx")?0:1;
+  cfg.noRotateCrypto=server.hasArg("rotateCrypto")?0:1;
+  cfg.noButton=server.hasArg("buttonOn")?0:1;
   hcMode=cfg.highContrast;hcCol=hcPalette[cfg.hcColor];
   cfg.themeMode=server.arg("themeMode").toInt()?1:0;
   String ns=server.arg("nightStart"),ne=server.arg("nightEnd");
@@ -394,6 +461,7 @@ struct Weather{
   bool fcOk=false; float fcTemp=0,fcWind=0,fcGust=-1,fcPop=0; int fcDeg=0,fcClouds=0;
   String fcIcon="01d";
   float fcMin=99,fcMax=-99;
+  float hourWind[8]={0};float hourGust[8]={0};int hourLabel[8]={0};int hourCount=0;
 };
 static Weather wx;
 static String lastErr="";
@@ -408,7 +476,9 @@ static double moonAge(){
 static float jsonNum(const String&s,const char*key,int from=0){
   int i=s.indexOf(String("\"")+key+"\":",from);
   if(i<0)return NAN;
-  return s.substring(i+strlen(key)+3).toFloat();
+  String v=s.substring(i+strlen(key)+3);
+  if(v.startsWith("\""))v=v.substring(1);
+  return v.toFloat();
 }
 static String jsonStr(const String&s,const char*key,int from=0){
   int i=s.indexOf(String("\"")+key+"\":\"",from);
@@ -454,13 +524,13 @@ static void fetchWeather(){
     wx.ok=!isnan(wx.temp);
     if(wx.ok)lastErr="";
   }
-  String fc=httpGet(base+"forecast"+q+"&cnt=24");
+  String fc=httpGet(base+"forecast"+q+"&cnt=16");
   if(fc.length()){
     // tomorrow: entries with local date = today+1; take ~12:00 entry, min/max of day
     time_t now=time(nullptr);
     struct tm lt; localtime_r(&now,&lt);
     int tomorrowYday=(lt.tm_yday+1)%366;
-    wx.fcMin=99;wx.fcMax=-99;wx.fcOk=false;
+    wx.fcMin=99;wx.fcMax=-99;wx.fcOk=false;wx.hourCount=0;
     int pos=0; float bestDiff=99;
     while(true){
       int i=fc.indexOf("\"dt\":",pos); if(i<0)break;
@@ -469,6 +539,12 @@ static void fetchWeather(){
       String entry=fc.substring(i,next<0?fc.length():next);
       time_t t=dt; struct tm et; localtime_r(&t,&et);
       if(et.tm_yday==tomorrowYday){
+        if(wx.hourCount<8){
+          int hi=wx.hourCount++;
+          wx.hourLabel[hi]=et.tm_hour;
+          wx.hourWind[hi]=jsonNum(entry,"speed");
+          float g=jsonNum(entry,"gust");wx.hourGust[hi]=isnan(g)?wx.hourWind[hi]:g;
+        }
         float temp=jsonNum(entry,"temp");
         if(!isnan(temp)){
           if(temp<wx.fcMin)wx.fcMin=temp;
@@ -505,7 +581,7 @@ static const char* flyVerdict(){
 static int ledBrightOverride=-1; // >=0: temporary brightness (alarm)
 static void ws2812SendRaw(uint8_t r,uint8_t g,uint8_t b){
   int br=ledBrightOverride>=0?ledBrightOverride:cfg.ledBright;
-  if(ledBrightOverride<0&&isNight())br=0; // night: LEDs off (alarm overrides)
+  if(ledBrightOverride<0&&isNight()&&!cfg.ledNight)br=0; // night: LEDs off unless enabled in portal
   r=r*br/100; g=g*br/100; b=b*br/100;
   uint8_t data[3]={g,r,b}; // GRB order
   pinMode(PIN_WS2812,OUTPUT);
@@ -545,12 +621,28 @@ static void ws2812Test(){
   ws2812Send(255,255,255);delay(500);
   ws2812Send(0,0,0);
 }
+static unsigned long ledSuppressUntil=0;
+static unsigned long nightLampStart=0;
 static void verdictLed(){
+  if(nightLampStart)return;
+  if(millis()<ledSuppressUntil){ws2812Send(0,0,0);return;}
   if(!wx.fcOk)return;
   const char*v=flyVerdict();
   if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
   else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
   else ws2812Send(180,0,0);
+}
+static void nightLampUpdate(){
+  if(!nightLampStart)return;
+  unsigned long t=millis()-nightLampStart;
+  int pct;
+  if(t<4000)pct=(int)(t*100/4000);
+  else if(t<6000)pct=100;
+  else if(t<10000)pct=100-(int)((t-6000)*100/4000);
+  else{pct=0;nightLampStart=0;}
+  ledBrightOverride=(int)(pow(pct/100.0,2.2)*100); // gamma: smooth perceived fade
+  ws2812Send(255,255,255);
+  if(!nightLampStart){ledBrightOverride=-1;verdictLed();}
 }
 static void handleBrightness(){
   if(server.hasArg("value")){
@@ -617,45 +709,71 @@ static void buzzerTest(){
   noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
 }
 static time_t snoozeUntil=0;
-static bool alarmWait(int ms){
+// 0 = no press, 1 = short press (<1 s) snooze, 2 = long press (>=2 s) dismiss
+static int alarmWait(int ms){
   unsigned long t0=millis();
   while(millis()-t0<(unsigned long)ms){
-    if(digitalRead(PIN_BUTTON))return true; // pressed -> snooze
+    if(digitalRead(PIN_BUTTON)){
+      unsigned long p0=millis();
+      while(digitalRead(PIN_BUTTON)){
+        if(millis()-p0>=2000)return 2; // held 2 s -> dismiss, no snooze
+        delay(10);
+      }
+      return 1; // released before 2 s -> snooze
+    }
     delay(10);
   }
-  return false;
+  return 0;
+}
+static void alarmScreen(uint16_t bg){
+  bool saveHc=hcMode;hcMode=false;
+  curBg=bg;fillRect(0,30,240,210,bg);
+  drawCenter(90,"BUDZIK!",C_WHITE,5);
+  char buf[16];snprintf(buf,sizeof buf,"%02d:%02d",cfg.alarmH,cfg.alarmM);
+  drawCenter(150,buf,C_WHITE,4);
+  hcMode=saveHc;
 }
 static void alarmRing(){
   ledBrightOverride=100; // full brightness during alarm
-  fillRect(0,30,240,210,C_BLACK);
-  drawCenter(90,"BUDZIK!",C_RED,5);
-  char buf[16];snprintf(buf,sizeof buf,"%02d:%02d",cfg.alarmH,cfg.alarmM);
-  drawCenter(150,buf,C_WHITE,4);
+  alarmScreen(C_BLACK);
   const int notes[4]={880,1175,880,1175};
-  bool snoozed=false;
-  for(int rep=0;rep<5&&!snoozed;rep++){
-    for(int i=0;i<4&&!snoozed;i++){
+  int alarmAction=0;
+  for(int rep=0;rep<5&&!alarmAction;rep++){
+    for(int i=0;i<4&&!alarmAction;i++){
       noTone(PIN_BUZZER);
-      if(i%2==0)ws2812Send(255,0,0); else ws2812Send(0,0,255);
+      if(i%2==0){ws2812Send(255,0,0);alarmScreen(0xC000);} // dark red bg
+      else{ws2812Send(0,0,255);alarmScreen(0x0018);} // dark blue bg
       tone(PIN_BUZZER,notes[i],350);
-      snoozed=alarmWait(420);
+      alarmAction=alarmWait(420);
     }
-    if(!snoozed){
+    if(!alarmAction){
       noTone(PIN_BUZZER);
       ws2812Send(0,0,0);
-      snoozed=alarmWait(600);
+      alarmScreen(C_BLACK);
+      alarmAction=alarmWait(600);
     }
   }
-  if(snoozed){
+  if(alarmAction==1&&cfg.snoozeMin==0)alarmAction=2; // no snooze: short press dismisses
+  if(alarmAction==1){
     snoozeUntil=time(nullptr)+cfg.snoozeMin*60;
     fillRect(0,30,240,210,C_BLACK);
     drawCenter(90,"DRZEMKA",C_YELLOW,4);
     char b2[24];snprintf(b2,sizeof b2,"+%d min",cfg.snoozeMin);
     drawCenter(150,b2,C_WHITE,3);
     delay(1500);
+  }else if(alarmAction==2){
+    snoozeUntil=0; // dismissed: next alarm tomorrow at set time
+    fillRect(0,30,240,210,C_BLACK);
+    drawCenter(110,"ALARM OFF",C_GREEN,3);
+    delay(1500);
   }
   noTone(PIN_BUZZER);digitalWrite(PIN_BUZZER,LOW);
   ledBrightOverride=-1; // back to configured brightness
+  if(alarmAction){ // snooze/dismiss: LEDs off, verdict LED suppressed 30 min
+    ledSuppressUntil=millis()+1800000;
+    ws2812Send(0,0,0);
+    return;
+  }
   // restore verdict color on all LEDs (send twice for reliability)
   if(wx.fcOk){
     const char*v=flyVerdict();
@@ -690,7 +808,55 @@ static void handleApi(){
 }
 
 // ---------- screens ----------
+static bool btcMode=false;
+static bool logoMode=false;
+static void screenLogo(){
+  bool saveHc=hcMode;hcMode=false;
+  curBg=C_BLACK;fillRect(0,0,240,240,curBg);
+  for(int y=0;y<160;y++){
+    int x=0;
+    while(x<160){
+      uint16_t c=pgm_read_word(&logoAvatar[y*160+x]);
+      int x0=x;
+      while(x<160&&pgm_read_word(&logoAvatar[y*160+x])==c)x++;
+      fillRect(40+x0,28+y,x-x0,1,c);
+    }
+  }
+  drawCenter(196,"FlyLokietek",C_WHITE,3);
+  drawCenter(222,FW_VERSION,C_GRAY,2);
+  hcMode=saveHc;
+}
+static unsigned long lastScreen=0;
+static bool btcDirty=true;
+static int btcScreen=0;
+static bool btcManual=false;
+static unsigned long btcLastFetch=0;
+static unsigned long fxLastFetch=0;
+static int screen=0;
+static void webPress(){
+  if(logoMode){logoMode=false;btcMode=false;lastFetch=0;}
+  else if(btcMode){btcScreen=(btcScreen+1)%4;btcDirty=true;btcManual=true;}
+  else if(cfg.extraNight&&isNight())nightLampStart=millis();
+  else screen=(screen+1)%(cfg.detailedFc?4:3);
+  lastScreen=0;
+  server.send(200,"text/plain","ok");
+}
+static void webMode(){
+  logoMode=false;
+  btcMode=!btcMode;
+  if(btcMode){btcLastFetch=millis()-30001;fxLastFetch=millis()-3600001;btcDirty=true;}
+  else lastFetch=0;
+  lastScreen=0;
+  server.send(200,"text/plain",btcMode?"krypto":"pogoda");
+}
+static void webLogo(){
+  logoMode=true;screenLogo();
+  server.send(200,"text/plain","logo");
+}
+
 static void drawClockBar(){
+  bool saveHc=hcMode;
+  if(btcMode)hcMode=false; // crypto mode ignores high contrast, clock too
   {uint16_t saveBg=curBg;curBg=themeBg();fillRect(0,0,240,30,curBg);
   time_t now=time(nullptr);struct tm*lt=localtime(&now);
   char buf[16];
@@ -704,6 +870,7 @@ static void drawClockBar(){
     fillCircle(bx,by+16,2,C_YELLOW);
     fillRect(bx-1,by-2,3,3,C_YELLOW);
   }
+  hcMode=saveHc;
   curBg=saveBg;
   }
 }
@@ -753,11 +920,19 @@ static String cityShort(){
   c.replace("\xC5\xBA","\xC5\xB9");c.replace("\xC5\xBC","\xC5\xBB");
   return c;
 }
+static const char*dayNames[7]={"niedziela","poniedzia\xC5\x82ek","wtorek","\xC5\x9Broda","czwartek","pi\xC4\x85tek","sobota"};
+static const char*dayShort[7]={"nd","pon","wt","\xC5\x9Br","czw","pt","sob"};
+static String dateStr(){
+  time_t now=time(nullptr);struct tm lt;localtime_r(&now,&lt);
+  char b[48];snprintf(b,sizeof b,"%s %02d.%02d.%04d",dayShort[lt.tm_wday],lt.tm_mday,lt.tm_mon+1,lt.tm_year+1900);
+  return String(b);
+}
 static void screenNow(){
   bool night=wx.icon.endsWith("n");
   curBg=themeBg();fillRect(0,0,240,240,curBg);
   drawClockBar();
-  drawCenter(36,cityShort().c_str(),C_GRAY,2);
+  drawCenter(34,dateStr().c_str(),C_GRAY,2);
+  drawCenter(56,cityShort().c_str(),C_GRAY,2);
   char buf[48];
   if(!wx.ok){
     drawCenter(110,"BRAK DANYCH",C_RED,3);
@@ -825,7 +1000,7 @@ static void screenSunMoon(){
     snprintf(buf,sizeof buf,"%02d:%02d",b->tm_hour,b->tm_min);
     drawText(84,122,buf,C_ORANGE,4);
     drawText(84,156,"zachód",C_GRAY,2);
-    fillCircle(40,140,14,C_ORANGE);
+    iconSunset(40,140,16);
   }
   double age=moonAge();
   iconMoonPhase(45,205,22,age);
@@ -836,14 +1011,174 @@ static void screenSunMoon(){
   drawText(84,212,buf,C_GRAY,2);
 }
 
+static void drawCenter2(int cx,int y,const char*txt,uint16_t col,int scale){
+  drawText(cx-textW(txt,scale)/2,y,txt,col,scale);
+}
+static uint16_t dimColor(uint16_t c,int pct){
+  int r=((c>>11)&31)*pct/100,g=((c>>5)&63)*pct/100,b=(c&31)*pct/100;
+  return (r<<11)|(g<<5)|b;
+}
+static void screenWindChart(){
+  bool saveHc=hcMode;
+  curBg=saveHc?C_BLACK:themeBg();
+  hcMode=false; // chart colors chosen manually (also in high contrast)
+  fillRect(0,0,240,240,curBg);
+  hcMode=saveHc;drawClockBar();hcMode=false;
+  uint16_t txt=saveHc?hcCol:C_WHITE;
+  uint16_t sub=saveHc?dimColor(hcCol,60):C_GRAY;
+  drawCenter(36,"WIATR JUTRO",txt,2);
+  if(!wx.hourCount){drawCenter(120,"BRAK DANYCH",C_RED,2);hcMode=saveHc;return;}
+  float mx=10;
+  for(int i=0;i<wx.hourCount;i++)if(wx.hourGust[i]>mx)mx=wx.hourGust[i];
+  int base=200,top=80,bw=20,gap=(240-wx.hourCount*bw)/(wx.hourCount+1);
+  // day/night bands from sunrise/sunset (today's times as approximation)
+  int srH=8,ssH=16;
+  if(wx.sunrise&&wx.sunset){
+    time_t t=wx.sunrise;struct tm lt;localtime_r(&t,&lt);srH=lt.tm_hour;
+    t=wx.sunset;localtime_r(&t,&lt);ssH=lt.tm_hour;
+  }
+  for(int i=0;i<wx.hourCount;i++){
+    int x=gap+i*(bw+gap);
+    bool day=wx.hourLabel[i]>=srH&&wx.hourLabel[i]<ssH;
+    if(day)fillRect(x-2,top-6,bw+4,base-top+6,saveHc?dimColor(hcCol,18):0x2104);
+  }
+  drawCenter2(30,56,"noc",sub,1);
+  drawCenter2(120,56,"dzie\xC5\x84",sub,1);
+  drawCenter2(214,56,"noc",sub,1);
+  // threshold lines 4.5 and 9 m/s
+  for(int t=0;t<2;t++){
+    float v=t?9:4.5;int y=base-(int)((base-top)*v/mx);
+    drawLine(0,y,239,y,saveHc?dimColor(hcCol,t?45:70):(t?C_RED:C_GREEN),1);
+  }
+  uint16_t colWind=saveHc?hcCol:C_YELLOW;
+  uint16_t colGust=saveHc?dimColor(hcCol,40):C_ORANGE;
+  char buf[16];
+  for(int i=0;i<wx.hourCount;i++){
+    int x=gap+i*(bw+gap);
+    int hg=(int)((base-top)*wx.hourGust[i]/mx);
+    int hw=(int)((base-top)*wx.hourWind[i]/mx);
+    fillRect(x,base-hg,bw,hg,colGust);
+    fillRect(x,base-hw,bw,hw,colWind);
+    snprintf(buf,sizeof buf,"%d",wx.hourLabel[i]);
+    drawCenter2(x+bw/2,206,buf,sub,1);
+    snprintf(buf,sizeof buf,"%.0f",wx.hourWind[i]);
+    drawCenter2(x+bw/2,base-hg-16,buf,txt,1);
+  }
+  drawCenter(224,"wiatr / porywy m/s",sub,1);
+  hcMode=saveHc;
+}
+static void screenNightClock(){
+  curBg=C_BLACK;fillRect(0,0,240,240,curBg);
+  time_t now=time(nullptr);struct tm lt;localtime_r(&now,&lt);
+  char buf[24];snprintf(buf,sizeof buf,"%02d:%02d",lt.tm_hour,lt.tm_min);
+  drawCenter(86,buf,C_WHITE,7);
+  drawCenter(150,dateStr().c_str(),C_GRAY,2);
+  if(cfg.alarmOn){
+    snprintf(buf,sizeof buf,"budzik %02d:%02d",cfg.alarmH,cfg.alarmM);
+    drawCenter(186,buf,C_GRAY,2);
+  }
+}
+
+// ---------- BTC screen (long-press button >5 s toggles) ----------
+static float btcPrice=0,btcChange=0;
+static bool btcOk=false;
+static float ltcPrice=0,ltcChange=0,eurPln=0,usdPln=0; // runtime only: restart always starts in weather mode
+static void fetchBtc(){
+  String r=httpGet("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT");
+  if(r.length()){
+    float p=jsonNum(r,"lastPrice");
+    if(!isnan(p)&&p>0){if(p!=btcPrice)btcDirty=true;btcPrice=p;btcChange=jsonNum(r,"priceChangePercent");btcOk=true;}
+  }
+  r=httpGet("https://api.binance.com/api/v3/ticker/24hr?symbol=LTCUSDT");
+  if(r.length()){
+    float p=jsonNum(r,"lastPrice");
+    if(!isnan(p)&&p>0){ltcPrice=p;ltcChange=jsonNum(r,"priceChangePercent");}
+  }
+  btcDirty=true;
+  btcLastFetch=millis();
+}
+static void fetchFx(){
+  String r=httpGet("https://api.nbp.pl/api/exchangerates/rates/a/eur/?format=json");
+  if(r.length()){float p=jsonNum(r,"mid");if(!isnan(p)&&p>0)eurPln=p;}
+  r=httpGet("https://api.nbp.pl/api/exchangerates/rates/a/usd/?format=json");
+  if(r.length()){float p=jsonNum(r,"mid");if(!isnan(p)&&p>0)usdPln=p;}
+  btcDirty=true;
+  fxLastFetch=millis();
+}
+static void bmpLogo(int cx,int cy,const uint16_t*bmp){
+  for(int y=0;y<96;y++){
+    int x=0;
+    while(x<96){
+      uint16_t v=pgm_read_word(&bmp[y*96+x]);
+      int x0=x;
+      while(x<96&&pgm_read_word(&bmp[y*96+x])==v)x++;
+      if(v!=0x0001)fillRect(cx-48+x0,cy-48+y,x-x0,1,v);
+    }
+  }
+}
+static void btcLogo(int cx,int cy,int r){
+  for(int y=0;y<96;y++){
+    int x=0;
+    while(x<96){
+      uint16_t v=pgm_read_word(&btcLogoBmp[y*96+x]);
+      int x0=x;
+      while(x<96&&pgm_read_word(&btcLogoBmp[y*96+x])==v)x++;
+      if(v!=0x0001)fillRect(cx-48+x0,cy-48+y,x-x0,1,v);
+    }
+  }
+}
+static void screenBtc(){
+  bool saveHc=hcMode;hcMode=false; // high contrast does not apply here
+  curBg=isNight()?C_BLACK:C_GRAPHITE;fillRect(0,0,240,240,curBg);
+  drawClockBar();
+  char buf[40];
+  if(btcScreen==0){
+    btcLogo(120,92,42);
+    drawCenter(142,"BITCOIN",C_GRAY,2);
+    if(btcOk){
+      snprintf(buf,sizeof buf,"$%.0f",btcPrice);
+      drawCenter(164,buf,C_WHITE,4);
+      snprintf(buf,sizeof buf,"%+.2f%% 24h",btcChange);
+      drawCenter(202,buf,btcChange>=0?C_GREEN:C_RED,2);
+    }else drawCenter(170,"pobieram...",C_GRAY,2);
+  }else if(btcScreen==1){
+    bmpLogo(120,92,ltcLogoBmp);
+    drawCenter(142,"LITECOIN",C_GRAY,2);
+    if(ltcPrice>0){
+      snprintf(buf,sizeof buf,"$%.2f",ltcPrice);
+      drawCenter(164,buf,C_WHITE,4);
+      snprintf(buf,sizeof buf,"%+.2f%% 24h",ltcChange);
+      drawCenter(202,buf,ltcChange>=0?C_GREEN:C_RED,2);
+    }else drawCenter(170,"pobieram...",C_GRAY,2);
+  }else if(btcScreen==2){
+    bmpLogo(120,92,eurLogoBmp);
+    drawCenter(142,"EUR / PLN",C_GRAY,2);
+    if(eurPln>0){
+      snprintf(buf,sizeof buf,"%.4f",eurPln);
+      drawCenter(164,buf,C_WHITE,4);
+      drawCenter(202,"z\xC5\x82 (NBP)",C_GRAY,2);
+    }else drawCenter(170,"pobieram...",C_GRAY,2);
+  }else{
+    bmpLogo(120,92,usdLogoBmp);
+    drawCenter(142,"USD / PLN",C_GRAY,2);
+    if(usdPln>0){
+      snprintf(buf,sizeof buf,"%.4f",usdPln);
+      drawCenter(164,buf,C_WHITE,4);
+      drawCenter(202,"z\xC5\x82 (NBP)",C_GRAY,2);
+    }else drawCenter(170,"pobieram...",C_GRAY,2);
+  }
+  hcMode=saveHc;
+}
+
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v1.1.0");
+  Serial.println("\nFlyLokietek Weather Cube v1.8.0");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
   drawCenter(120,"WEATHER CUBE",C_CYAN,3);
+  drawCenter(210,FW_VERSION,C_GRAY,2);
   bool have=loadCfg();
   WiFi.mode(WIFI_STA);
   if(have){
@@ -875,10 +1210,28 @@ void setup(){
   server.on("/beep",handleBeep);
   server.on("/alarm",handleAlarmTest);
   server.on("/led",handleLed);
+  server.on("/press",webPress);
+  server.on("/mode",webMode);
+  server.on("/logo",webLogo);
   server.on("/button",handleButton);
   server.on("/backlight",handleBacklight);
   server.on("/brightness",handleBrightness);
-  updater.setup(&server,"/update");
+  server.on("/update",HTTP_GET,[](){
+    server.send(200,"text/html",
+      "<!DOCTYPE html><html><head><meta charset=utf-8>"
+      "<meta name=viewport content='width=device-width,initial-scale=1'>"
+      "<title>Aktualizacja firmware</title></head>"
+      "<body style='font-family:sans-serif;font-size:20px;padding:16px'>"
+      "<h2>Aktualizacja firmware</h2>"
+      "<form method=POST action=/update enctype=multipart/form-data>"
+      "<label style='display:inline-block;font-size:22px;padding:16px 40px;background:#eee;border:2px solid #888;border-radius:8px;cursor:pointer'>"
+      "Wybierz plik<input type=file name=firmware accept=.bin style='display:none' "
+      "onchange='document.getElementById(\"fn\").textContent=this.files[0].name'></label>"
+      "<div id=fn style='margin:12px 0'></div>"
+      "<input type=submit value='Wgraj firmware' style='font-size:22px;padding:16px 40px'>"
+      "</form></body></html>");
+  });
+  updater.setup(&server,"/update"); // proven OTA POST handler from library
   pinMode(PIN_BUTTON,INPUT_PULLDOWN_16);
   server.begin();
   ws2812Test();
@@ -886,23 +1239,47 @@ void setup(){
   lastFetch=millis()-600000;
 }
 
-static int screen=0;
-static unsigned long lastScreen=0;
 void loop(){
   server.handleClient();
   {
     static int lastBtn=0;
-    int btn=digitalRead(PIN_BUTTON);
-    if(btn&&!lastBtn){
-      tone(PIN_BUZZER,1500,80);
+    static unsigned long btnSince=0;
+    static bool longDone=false;
+    static bool cryptoDone=false;
+    int btn=cfg.noButton?0:digitalRead(PIN_BUTTON);
+    if(btn&&!lastBtn){btnSince=millis();longDone=false;cryptoDone=false;}
+    if(btn&&!cryptoDone&&millis()-btnSince>3000){
+      cryptoDone=true;
+      tone(PIN_BUZZER,btcMode?900:1800,200); // signal: release now to switch mode
+    }
+    if(btn&&!longDone&&millis()-btnSince>5000){
+      longDone=true;
+      logoMode=true;
+      tone(PIN_BUZZER,1800,150);delay(220);tone(PIN_BUZZER,1800,150); // double confirmation
+      screenLogo();
+    }
+    if(!btn&&lastBtn&&cryptoDone&&!longDone){
+      btcMode=!btcMode; // released between 3 and 5 s: switch mode
+      if(btcMode){btcLastFetch=millis()-30001;fxLastFetch=millis()-3600001;btcDirty=true;}
+      else lastFetch=0;
+      lastScreen=0;
+    }
+    if(!btn&&lastBtn&&!longDone&&!cryptoDone){
+      if(logoMode){logoMode=false;btcMode=false;lastFetch=0;lastScreen=0;} // back to weather
+      else{
+      if(!(cfg.extraNight&&isNight()))tone(PIN_BUZZER,1500,80); // silent at extra night
+      if(btcMode){btcScreen=(btcScreen+1)%4;btcDirty=true;btcManual=true;}
+      else if(cfg.extraNight&&isNight()&&!btcMode)nightLampStart=millis();
+      else if(cfg.noRotateWx)screen=(screen+1)%(cfg.detailedFc?4:3);
       lastScreen=0; // force immediate redraw of next screen
+      }
     }
     lastBtn=btn;
   }
   if(apMode){delay(10);return;}
   static unsigned long lastClock=0;
   if(millis()-lastClock>1000){
-    lastClock=millis();drawClockBar();
+    lastClock=millis();if(!logoMode)drawClockBar();
     static int lastAlarmDay=-1;
     static int lastLedMinute=-1;
     {
@@ -914,19 +1291,25 @@ void loop(){
        &&lt->tm_yday!=lastAlarmDay){
       lastAlarmDay=lt->tm_yday;
       alarmRing();
+      btcDirty=true;
       lastScreen=0;
     }
     if(alarmTestReq){
       alarmTestReq=false;
       alarmRing();
+      btcDirty=true;
       lastScreen=0;
     }
     if(snoozeUntil&&now>=snoozeUntil){
       snoozeUntil=0;
       alarmRing();
+      btcDirty=true;
       lastScreen=0;
     }
   }
+  nightLampUpdate();
+  if(btcMode&&millis()-btcLastFetch>30000)fetchBtc();
+  if(btcMode&&millis()-fxLastFetch>3600000)fetchFx();
   unsigned long fetchEvery=wx.ok?600000:60000; // 10 min / retry 60 s
   if(millis()-lastFetch>fetchEvery){
     lastFetch=millis();
@@ -939,14 +1322,20 @@ void loop(){
     }
     lastScreen=0;
   }
-  if(millis()-lastScreen>8000){
+  if(!logoMode&&millis()-lastScreen>8000){
     lastScreen=millis();
-    switch(screen){
+    if(btcMode){
+      if(btcDirty){screenBtc();btcDirty=false;}
+      else if(!cfg.noRotateCrypto){btcScreen=(btcScreen+1)%4;screenBtc();}
+    }
+    else if(cfg.extraNight&&isNight())screenNightClock();
+    else switch(screen){
       case 0:screenNow();break;
       case 1:screenTomorrow();break;
+      case 2:if(cfg.detailedFc)screenWindChart();else screenSunMoon();break;
       default:screenSunMoon();break;
     }
-    screen=(screen+1)%3;
+    if(!cfg.noRotateWx)screen=(screen+1)%(cfg.detailedFc?4:3);
     applyBacklight();
   }
   delay(10);
