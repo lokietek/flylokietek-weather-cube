@@ -1,5 +1,5 @@
 // Kod powstal przy pomocy AI (Muse); testy na sprzecie: FlyLokietek.
-// FlyLokietek Weather Cube v1.8.0 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v1.8.1 - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -20,7 +20,7 @@
 #include "icons.h"
 #include "avatar.h"
 #include "moon.h"
-#define FW_VERSION "v1.8.0"
+#define FW_VERSION "v1.8.1"
 
 #define PIN_DC 0
 #define PIN_RST 2
@@ -54,8 +54,8 @@ static void tftInit(){
 static uint16_t curBg=0x0000;
 static bool hcMode=false;
 static uint16_t hcCol=0xFFFF;
-static const uint16_t hcPalette[6]={0xFFFF,0x07E0,0x001F,0xF800,0x87E0,0xFFE0};
-// bialy, zielony, niebieski, czerwony, limonkowy, zolty
+static const uint16_t hcPalette[6]={0xFFFF,0x07E0,0x001F,0xF800,0x07FF,0xFFE0};
+// bialy, zielony, niebieski, czerwony, cyjan, zolty
 static void fillRect(int x,int y,int w,int h,uint16_t col){
   if(hcMode){
     if(col==0x2104)col=0x0000;
@@ -319,7 +319,7 @@ static bool loadCfg(){
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
 }
 static String hcOptions(uint8_t sel){
-  const char*names[6]={"bialy","zielony","niebieski","czerwony","limonkowy","zolty"};
+  const char*names[6]={"bialy","zielony","niebieski","czerwony","cyjan","zolty"};
   String o="";
   for(int i=0;i<6;i++)
     o+="<option value="+String(i)+(i==sel?" selected":"")+">"+names[i]+"</option>";
@@ -334,21 +334,29 @@ static String bgOptions(uint8_t sel){
 }
 static void handleRoot(){
   String h="<html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-    "<title>FlyLokietek Weather Cube</title></head><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center'>"
+    "<title>FlyLokietek Weather Cube</title><style>"
+    "body{font-family:sans-serif;background:#111;color:#eee;text-align:center;margin:10px;line-height:1.35}"
+    "form{max-width:420px;margin:0 auto}"
+    "input:not([type=checkbox]):not([type=submit]),select{width:72%;font-size:18px;padding:8px;box-sizing:border-box}"
+    "input[type=range]{width:72%}"
+    "input[type=time]{width:28%!important}input[type=number]{width:30%!important}"
+    "label{display:block;text-align:left;margin:2px 8%}"
+    "input[type=checkbox]{width:22px;height:22px;vertical-align:middle}"
+    "</style></head><body>"
     "<h2>FlyLokietek Weather Cube</h2><form method=POST action=/save accept-charset=UTF-8>"
-    "Wi-Fi SSID<br><input name=ssid value='"+String(cfg.ssid)+"'><br><br>"
-    "Haslo Wi-Fi<br><input name=pass type=password><br><br>"
-    "Miasto (np. Koszalin,PL)<br><input name=city value='"+String(cfg.city)+"'><br><br>"
-    "OpenWeatherMap API key<br><input name=key value='"+String(cfg.owmKey)+"'><br><br>"
+    "Wi-Fi SSID<br><input name=ssid value='"+String(cfg.ssid)+"'><br>"
+    "Haslo Wi-Fi<br><input name=pass type=password><br>"
+    "Miasto (np. Koszalin,PL)<br><input name=city value='"+String(cfg.city)+"'><br>"
+    "OpenWeatherMap API key<br><input name=key value='"+String(cfg.owmKey)+"'><br>"
     "Jasnosc LED WS2812: <span id=bv>"+String(cfg.ledBright)+"</span>%<br>"
-    "<input type=range name=bright min=0 max=100 value='"+String(cfg.ledBright)+"' oninput='bv.textContent=this.value' onchange='fetch(\"/brightness?value=\"+this.value)'><br><br>"
+    "<input type=range name=bright min=0 max=100 value='"+String(cfg.ledBright)+"' oninput='bv.textContent=this.value' onchange='fetch(\"/brightness?value=\"+this.value)'><br>"
     "Jasnosc podswietlenia w dzien: <span id=blv>"+String(cfg.blBright)+"</span>%<br>"
-    "<input type=range name=blbright min=5 max=100 value='"+String(cfg.blBright)+"' oninput='blv.textContent=this.value' onchange='fetch(\"/backlight?value=\"+this.value)'><br><br>"
+    "<input type=range name=blbright min=5 max=100 value='"+String(cfg.blBright)+"' oninput='blv.textContent=this.value' onchange='fetch(\"/backlight?value=\"+this.value)'><br>"
     "Jasnosc podswietlenia w nocy: <span id=blnv>"+String(cfg.blNight)+"</span>%<br>"
-    "<input type=range name=blnight min=1 max=100 value='"+String(cfg.blNight)+"' oninput='blnv.textContent=this.value' onchange='fetch(\"/backlight?night=\"+this.value)'><br><br>"
-    "Budzik<br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
-    "<label><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><br>"
-    "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=0 max=60 value='"+String(cfg.snoozeMin)+"'><br><br>"
+    "<input type=range name=blnight min=1 max=100 value='"+String(cfg.blNight)+"' oninput='blnv.textContent=this.value' onchange='fetch(\"/backlight?night=\"+this.value)'><br>"
+    "Budzik <label style='display:inline;margin:0'><input type=checkbox name=alarmOn value=1"+String(cfg.alarmOn?" checked":"")+"> wlaczony</label><br><input type=time name=alarm value='"+String(cfg.alarmH<10?"0":"")+String(cfg.alarmH)+":"+String(cfg.alarmM<10?"0":"")+String(cfg.alarmM)+"'> "
+    "<br>"
+    "Drzemka (przycisk GPIO16) [min]<br><input type=number name=snooze min=0 max=60 value='"+String(cfg.snoozeMin)+"'><br>"
     "<label><input type=checkbox name=highContrast value=1"+String(cfg.highContrast?" checked":"")+"> wysoki kontrast (czarne tlo)</label><br>"
     "Kolor wysokiego kontrastu: <select name=hcColor>"+hcOptions(cfg.hcColor)+"</select><br>"
     "<label><input type=checkbox name=ledNight value=1"+String(cfg.ledNight?" checked":"")+"> LED werdyktu dziala w trybie nocnym</label><br>"
@@ -356,16 +364,18 @@ static void handleRoot(){
     "<label><input type=checkbox name=extraNight value=1"+String(cfg.extraNight?" checked":"")+"> tryb extra nocny (tylko zegar w nocy)</label><br>"
     "<label><input type=checkbox name=rotateWx value=1"+String(cfg.noRotateWx?"":" checked")+"> przewijaj ekrany pogodowe</label><br>"
     "<label><input type=checkbox name=rotateCrypto value=1"+String(cfg.noRotateCrypto?"":" checked")+"> przewijaj ekrany trybu krypto info</label><br>"
-    "<label><input type=checkbox name=buttonOn value=1"+String(cfg.noButton?"":" checked")+"> przycisk GPIO16 podlaczony</label><br><br>"
-    "Sterowanie z WWW: <a href=/press>klik</a> | <a href=/mode>pogoda/krypto</a> | <a href=/logo>logo</a><br><br>"
+    "<label><input type=checkbox name=buttonOn value=1"+String(cfg.noButton?"":" checked")+"> przycisk GPIO16 podlaczony</label><br>"
+    "Sterowanie z WWW: <a href=/press>klik</a> | <a href=/mode>pogoda/krypto</a> | <a href=/logo>logo</a><br>"
     "Tryb nocny: <select name=themeMode>"
     "<option value=0"+String(cfg.themeMode==0?" selected":"")+">wg godzin</option>"
     "<option value=1"+String(cfg.themeMode==1?" selected":"")+">wg wschodu/zachodu slonca</option></select><br>"
     "Noc od <input type=time name=nightStart value='"+String(cfg.nightStartH<10?"0":"")+String(cfg.nightStartH)+":"+String(cfg.nightStartM<10?"0":"")+String(cfg.nightStartM)+"'> "
-    "do <input type=time name=nightEnd value='"+String(cfg.nightEndH<10?"0":"")+String(cfg.nightEndH)+":"+String(cfg.nightEndM<10?"0":"")+String(cfg.nightEndM)+"'><br><br>"
+    "do <input type=time name=nightEnd value='"+String(cfg.nightEndH<10?"0":"")+String(cfg.nightEndH)+":"+String(cfg.nightEndM<10?"0":"")+String(cfg.nightEndM)+"'><br>"
     "<input type=submit value='Zapisz i restartuj' style='font-size:22px;padding:16px 40px'></form>"
     "<p><a style='color:#6cf' href=/update>Aktualizacja firmware (OTA)</a> | "
-    "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p></body></html>";
+    "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p>"
+    "<p style='color:#888;font-size:14px'>FlyLokietek Weather Cube " FW_VERSION "<br>"
+    "Kod powstal przy pomocy AI (Muse); testy na sprzecie i decyzje projektowe: FlyLokietek</p></body></html>";
   server.send(200,"text/html",h);
 }
 
@@ -1173,7 +1183,7 @@ static void screenBtc(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v1.8.0");
+  Serial.println("\nFlyLokietek Weather Cube v1.8.1");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);

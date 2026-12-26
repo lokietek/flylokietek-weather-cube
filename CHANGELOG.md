@@ -1,5 +1,13 @@
 # Historia zmian / Changelog
 
+## v1.8.1 (2026-12-26)
+- Portal WWW: wyrównane pola i suwaki, checkboxy w jednej
+  kolumnie, mniejsze odstępy, „Noc od … do …” w jednej linii,
+  checkbox budzika nad godziną
+- Stopka portalu z numerem wersji i informacją o autorze
+- Wysoki kontrast: cyjan zamiast limonkowego (był podobny
+  do zielonego)
+
 ## v1.8.0 (2026-12-25)
 - Alarm: tło ekranu miga czerwony/niebieski w rytm diod LED
 - Strona aktualizacji OTA (/update) z dużymi klawiszami
