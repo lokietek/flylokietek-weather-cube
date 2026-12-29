@@ -1,5 +1,12 @@
 # Historia zmian / Changelog
 
+## v1.9.0-test (BETA, 2026-12-29)
+- Konfigurowalne progi wiatru w portalu: optymalny, graniczny
+  i max (każdy: wiatr stały + porywy); nowy poziom werdyktu
+  „RYZYKOWNIE” (pomarańczowy) między granicznym a max
+- Deszcz bez zmian: jak pada, nie latamy
+- Wersja testowa na osobnym branchu, main bez zmian
+
 ## v1.8.1 (2026-12-26)
 - Portal WWW: wyrównane pola i suwaki, checkboxy w jednej
   kolumnie, mniejsze odstępy, „Noc od … do …” w jednej linii,

@@ -1,5 +1,5 @@
 // Kod powstal przy pomocy AI (Muse); testy na sprzecie: FlyLokietek.
-// FlyLokietek Weather Cube v1.8.1 - HG Smart Weather Clock (ESP-12F)
+// FlyLokietek Weather Cube v1.9.0-test - HG Smart Weather Clock (ESP-12F)
 // Display: ST7789 240x240, CLK=GPIO14 MOSI=GPIO13 DC=GPIO0 RST=GPIO2
 //          CS tied to GND -> SPI mode 3, backlight GPIO5 active LOW.
 // Data: OpenWeatherMap (current + 5-day forecast), key entered in portal.
@@ -20,7 +20,7 @@
 #include "icons.h"
 #include "avatar.h"
 #include "moon.h"
-#define FW_VERSION "v1.8.1"
+#define FW_VERSION "v1.9.0-test"
 
 #define PIN_DC 0
 #define PIN_RST 2
@@ -266,7 +266,7 @@ static void drawIcon(const String&icon,int cx,int cy,int r,double moonAge){
 }
 
 // ---------- config ----------
-struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;uint8_t hcColor;uint8_t btcOn;uint8_t ledNight;uint8_t detailedFc;uint8_t extraNight;uint8_t noRotateWx;uint8_t noRotateCrypto;uint8_t noButton;};
+struct Config{char ssid[33];char pass[65];uint32_t magic;char city[41];char owmKey[41];uint8_t ledBright;uint8_t alarmH;uint8_t alarmM;uint8_t alarmOn;uint8_t snoozeMin;uint8_t blBright;uint8_t themeMode;uint8_t nightStartH;uint8_t nightStartM;uint8_t nightEndH;uint8_t nightEndM;uint8_t blNight;uint8_t bgDay;uint8_t bgNight;uint8_t highContrast;uint8_t hcColor;uint8_t btcOn;uint8_t ledNight;uint8_t detailedFc;uint8_t extraNight;uint8_t noRotateWx;uint8_t noRotateCrypto;uint8_t noButton;uint8_t optWind;uint8_t optGust;uint8_t limWind;uint8_t limGust;uint8_t maxWind;uint8_t maxGust;};
 static Config cfg;
 static ESP8266WebServer server(80);
 static ESP8266HTTPUpdateServer updater;
@@ -315,6 +315,12 @@ static bool loadCfg(){
   if(cfg.noRotateWx>1)cfg.noRotateWx=0;
   if(cfg.noRotateCrypto>1)cfg.noRotateCrypto=0;
   if(cfg.noButton>1)cfg.noButton=0;
+  if(cfg.optWind<5||cfg.optWind>150)cfg.optWind=30;
+  if(cfg.optGust<5||cfg.optGust>200)cfg.optGust=60;
+  if(cfg.limWind<5||cfg.limWind>150)cfg.limWind=45;
+  if(cfg.limGust<5||cfg.limGust>200)cfg.limGust=90;
+  if(cfg.maxWind<5||cfg.maxWind>150)cfg.maxWind=60;
+  if(cfg.maxGust<5||cfg.maxGust>200)cfg.maxGust=120;
   hcMode=cfg.highContrast;hcCol=hcPalette[cfg.hcColor];
   return cfg.magic==0xF10C1E7&&cfg.ssid[0];
 }
@@ -371,6 +377,15 @@ static void handleRoot(){
     "<option value=1"+String(cfg.themeMode==1?" selected":"")+">wg wschodu/zachodu slonca</option></select><br>"
     "Noc od <input type=time name=nightStart value='"+String(cfg.nightStartH<10?"0":"")+String(cfg.nightStartH)+":"+String(cfg.nightStartM<10?"0":"")+String(cfg.nightStartM)+"'> "
     "do <input type=time name=nightEnd value='"+String(cfg.nightEndH<10?"0":"")+String(cfg.nightEndH)+":"+String(cfg.nightEndM<10?"0":"")+String(cfg.nightEndM)+"'><br>"
+    "Wiatr optymalny [m/s] staly / porywy<br>"
+    "<input type=number step=0.1 min=0.5 max=15 name=optWind value='"+String(cfg.optWind/10.0,1)+"'> "
+    "<input type=number step=0.1 min=0.5 max=20 name=optGust value='"+String(cfg.optGust/10.0,1)+"'><br>"
+    "Wiatr graniczny [m/s] staly / porywy<br>"
+    "<input type=number step=0.1 min=0.5 max=15 name=limWind value='"+String(cfg.limWind/10.0,1)+"'> "
+    "<input type=number step=0.1 min=0.5 max=20 name=limGust value='"+String(cfg.limGust/10.0,1)+"'><br>"
+    "Wiatr max [m/s] staly / porywy<br>"
+    "<input type=number step=0.1 min=0.5 max=15 name=maxWind value='"+String(cfg.maxWind/10.0,1)+"'> "
+    "<input type=number step=0.1 min=0.5 max=20 name=maxGust value='"+String(cfg.maxGust/10.0,1)+"'><br>"
     "<input type=submit value='Zapisz i restartuj' style='font-size:22px;padding:16px 40px'></form>"
     "<p><a style='color:#6cf' href=/update>Aktualizacja firmware (OTA)</a> | "
     "<a style='color:#6cf' href=/api>Dane JSON (Home Assistant)</a></p>"
@@ -450,6 +465,12 @@ static void handleSave(){
   cfg.noRotateWx=server.hasArg("rotateWx")?0:1;
   cfg.noRotateCrypto=server.hasArg("rotateCrypto")?0:1;
   cfg.noButton=server.hasArg("buttonOn")?0:1;
+  cfg.optWind=constrain((int)(server.arg("optWind").toFloat()*10+0.5),5,150);
+  cfg.optGust=constrain((int)(server.arg("optGust").toFloat()*10+0.5),5,200);
+  cfg.limWind=constrain((int)(server.arg("limWind").toFloat()*10+0.5),5,150);
+  cfg.limGust=constrain((int)(server.arg("limGust").toFloat()*10+0.5),5,200);
+  cfg.maxWind=constrain((int)(server.arg("maxWind").toFloat()*10+0.5),5,150);
+  cfg.maxGust=constrain((int)(server.arg("maxGust").toFloat()*10+0.5),5,200);
   hcMode=cfg.highContrast;hcCol=hcPalette[cfg.hcColor];
   cfg.themeMode=server.arg("themeMode").toInt()?1:0;
   String ns=server.arg("nightStart"),ne=server.arg("nightEnd");
@@ -582,8 +603,9 @@ static const char* flyVerdict(){
   bool rain=wx.fcPop>=0.3||wx.fcIcon.startsWith("09")||wx.fcIcon.startsWith("10")
             ||wx.fcIcon.startsWith("11")||wx.fcIcon.startsWith("13");
   float g=wx.fcGust>0?wx.fcGust:wx.fcWind;
-  if(!rain&&wx.fcWind<=3.0&&g<=6.0)return "DA SIE LATAC";
-  if(!rain&&wx.fcWind<=4.5&&g<=9.0)return "GRANICZNIE";
+  if(!rain&&wx.fcWind<=cfg.optWind/10.0&&g<=cfg.optGust/10.0)return "DA SIE LATAC";
+  if(!rain&&wx.fcWind<=cfg.limWind/10.0&&g<=cfg.limGust/10.0)return "GRANICZNIE";
+  if(!rain&&wx.fcWind<=cfg.maxWind/10.0&&g<=cfg.maxGust/10.0)return "RYZYKOWNIE";
   return rain?"DESZCZ":"ZA SILNY WIATR";
 }
 
@@ -640,6 +662,7 @@ static void verdictLed(){
   const char*v=flyVerdict();
   if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
   else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
+      else if(!strcmp(v,"RYZYKOWNIE"))ws2812Send(200,60,0);
   else ws2812Send(180,0,0);
 }
 static void nightLampUpdate(){
@@ -790,6 +813,7 @@ static void alarmRing(){
     for(int k=0;k<2;k++){
       if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
       else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
+      else if(!strcmp(v,"RYZYKOWNIE"))ws2812Send(200,60,0);
       else ws2812Send(180,0,0);
       delay(10);
     }
@@ -990,6 +1014,7 @@ drawCenter(110,"BRAK PROGNOZY",C_RED,3);
   const char*verdict; uint16_t vc;
   if(!strcmp(v,"DA SIE LATAC")){verdict="MOŻNA LATAĆ!";vc=C_GREEN;}
   else if(!strcmp(v,"GRANICZNIE")){verdict="GRANICZNIE";vc=C_YELLOW;}
+  else if(!strcmp(v,"RYZYKOWNIE")){verdict="RYZYKOWNIE";vc=C_ORANGE;}
   else if(!strcmp(v,"DESZCZ")){verdict="DESZCZ - NIE LATAC";vc=C_RED;}
   else{verdict="ZA SILNY WIATR";vc=C_RED;}
   drawCenter(219,verdict,vc,2);
@@ -1183,7 +1208,7 @@ static void screenBtc(){
 // ---------- main ----------
 void setup(){
   Serial.begin(115200);delay(200);
-  Serial.println("\nFlyLokietek Weather Cube v1.8.1");
+  Serial.println("\nFlyLokietek Weather Cube v1.9.0-test");
   tftInit();
   fillRect(0,0,240,240,C_BLACK);
   drawCenter(80,"FLYLOKIETEK",C_WHITE,3);
@@ -1328,6 +1353,7 @@ void loop(){
       const char*v=flyVerdict();
       if(!strcmp(v,"DA SIE LATAC"))ws2812Send(0,180,0);
       else if(!strcmp(v,"GRANICZNIE"))ws2812Send(180,120,0);
+      else if(!strcmp(v,"RYZYKOWNIE"))ws2812Send(200,60,0);
       else ws2812Send(180,0,0);
     }
     lastScreen=0;
